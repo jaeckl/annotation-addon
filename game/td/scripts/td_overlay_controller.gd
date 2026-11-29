@@ -16,6 +16,7 @@ const END_LOST := 2
 @Inject var runs: Runs
 @Inject var slots: SaveSlots
 @Inject var screens: ScreenHost
+@Inject var events: EventPublisher
 
 @Bind var pause_panel: Control
 @Bind var end_panel: Control
@@ -71,8 +72,25 @@ func _resume() -> void:
 
 
 func _save() -> void:
-	if slots != null:
-		slots.write("td1")
+	if slots == null:
+		return
+	var ok := slots.write("td1")
+	if events == null or format == null:
+		return
+	var notice: UserNotice
+	if ok:
+		notice = UserNotice.toast(TdFormat.KEY_SAVE_OK)
+	else:
+		notice = UserNotice.banner(TdFormat.KEY_SAVE_FAIL, [], UserNotice.Severity.ERROR)
+		notice.actions = [NoticeAction.make(&"retry", TdFormat.KEY_SAVE_RETRY, true, TdRetrySave.new())]
+	notice.replace_group = &"save"
+	notice.source = &"save"
+	events.publish(notice)
+
+
+@EventListener
+func on_retry_save(_event: TdRetrySave) -> void:
+	_save()
 
 
 func _to_menu() -> void:

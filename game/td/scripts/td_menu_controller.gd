@@ -12,6 +12,7 @@ extends RefCounted
 @Inject var runs: Runs
 @Inject var slots: SaveSlots
 @Inject var screens: ScreenHost
+@Inject var events: EventPublisher
 
 @Bind var status_label: Label
 @Bind var new_game_button: Button
@@ -51,6 +52,7 @@ func _new_game() -> void:
 	if not runs.start():
 		if format != null:
 			model.status_text = format.menu_start_fail()
+		_publish_menu_notice(TdFormat.KEY_MENU_START_FAIL, UserNotice.Severity.ERROR)
 		return
 	if slots != null:
 		slots.pending_slot = ""
@@ -76,3 +78,12 @@ func _go_battle() -> void:
 		return
 	tree.paused = false
 	tree.change_scene_to_file("res://game/td/battle/battle.tscn")
+
+
+func _publish_menu_notice(key: String, severity: UserNotice.Severity) -> void:
+	if events == null:
+		return
+	var notice := UserNotice.banner(key, [], severity)
+	notice.replace_group = &"menu"
+	notice.source = &"menu"
+	events.publish(notice)
