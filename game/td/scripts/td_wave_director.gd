@@ -5,9 +5,10 @@
 class_name TdWaveDirector
 extends RefCounted
 
-## Spawns creeps from a fixed wave table. Cadence from TdSettings.
+## Spawns creeps from TdWaveTable. Cadence from TdSettings.
 
 @Inject var catalog: TdCatalog
+@Inject var content: TdContentSettings
 @Inject var settings: TdSettings
 @Inject var pools: InstancePools
 @Inject var events: EventPublisher
@@ -28,18 +29,6 @@ var active: bool = false
 @Transient var _between_cd: float = 3.0
 @Transient var _started := false
 @Transient var _from_save := false
-
-const WAVES: Array = [
-	[{"kind": "runner", "count": 6}],
-	[{"kind": "runner", "count": 8}, {"kind": "swarm", "count": 4}],
-	[{"kind": "tank", "count": 3}, {"kind": "runner", "count": 6}],
-	[{"kind": "swarm", "count": 12}],
-	[{"kind": "tank", "count": 4}, {"kind": "swarm", "count": 8}],
-	[{"kind": "runner", "count": 10}, {"kind": "tank", "count": 4}],
-	[{"kind": "swarm", "count": 16}, {"kind": "runner", "count": 8}],
-	[{"kind": "tank", "count": 6}, {"kind": "runner", "count": 10}],
-	[{"kind": "boss", "count": 1}, {"kind": "runner", "count": 8}],
-]
 
 
 @OnAfterDeserialization
@@ -65,11 +54,12 @@ func bind_world(world: Node2D) -> void:
 
 
 func wave_count() -> int:
-	return WAVES.size()
+	var table := _table()
+	return table.wave_count() if table != null else 0
 
 
 func current_display() -> int:
-	return mini(wave_index + 1, WAVES.size())
+	return mini(wave_index + 1, maxi(wave_count(), 1))
 
 
 @Process
@@ -77,7 +67,10 @@ func tick(delta: float) -> void:
 	_prune()
 	if parent == null or catalog == null or pools == null:
 		return
-	if wave_index >= WAVES.size():
+	var table := _table()
+	if table == null:
+		return
+	if wave_index >= table.wave_count():
 		return
 	if not active:
 		_between_cd -= delta
@@ -86,7 +79,7 @@ func tick(delta: float) -> void:
 			spawned_in_wave = 0
 			_spawn_cd = 0.0
 		return
-	var plan: Array = WAVES[wave_index]
+	var plan: Array = table.plan_at(wave_index)
 	var total := _plan_total(plan)
 	if spawned_in_wave < total:
 		_spawn_cd -= delta
@@ -122,7 +115,8 @@ func _finish_wave() -> void:
 		cleared.wave = wave_index + 1
 		events.publish(cleared)
 	wave_index += 1
-	if wave_index >= WAVES.size():
+	var table := _table()
+	if table == null or wave_index >= table.wave_count():
 		if events != null:
 			var over := TdRunOver.new()
 			over.won = true
@@ -163,3 +157,10 @@ func advance_creeps(delta: float) -> void:
 		var creep := item as TdCreep
 		if creep != null and creep.alive:
 			creep.advance(delta)
+
+
+func _table() -> TdWaveTable:
+	if content == null or content.waves == null:
+		push_error("TD: TdContentSettings.waves is missing.")
+		return null
+	return content.waves

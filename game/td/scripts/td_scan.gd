@@ -3,4 +3,4 @@
 class_name TdScan
 extends RefCounted
 
-## Binds TdSettings from res://config and game/td/config.
+## Binds TdSettings + TdContentSettings (catalog/waves Resource paths).

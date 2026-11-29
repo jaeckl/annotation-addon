@@ -41,10 +41,13 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 - `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
 - `TdFormat` = presentation formatter (key + English fallback; not AOP)
 - `@Formatted` lives in `addons/format`; MVC `PropertyWeaver` derives getters + PropNotify dependents (set forbidden)
+- `game/td/data/catalog.tres` + `waves.tres` = tower/creep/wave tables (`TdCatalogData` / `TdWaveTable`)
 
 ## Config
 
-`game/td/config/td.cfg` → `TdSettings` (`@ConfigurationProperties`): gold, lives, `cell_size`, `grid_width` / `grid_height`, wave cadence, select radius, projectile speed. No parallel hardcodes for those knobs.
+`TdSettings` (`@ConfigurationProperties` prefix `td`): gold, lives, grid, wave cadence, select radius, projectile speed.
+
+`TdContentSettings` (prefix `td.content`): Resource paths to catalog + waves tables. Cadence stays in settings; **tables** are Resources under `game/td/data/`. Re-bake with `godot --headless -s res://game/td/tools/bake_td_data.gd` after editing the bake script, or edit the `.tres` in the inspector.
 
 ## Framework surfaces used
 
