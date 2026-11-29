@@ -40,7 +40,7 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 - `TdTowerField`, `TdWaveDirector`, `TdWallet`, `TdMatchFlow` = run-domain modules
 - `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
 - `TdFormat` = presentation formatter (key + English fallback; not AOP)
-- `@Formatted` lives in `addons/format` (not MVC): one MemberRef or `from = [a, b]`; `FormatRuntime` does key/`%`; MVC weave later
+- `@Formatted` lives in `addons/format`; MVC `PropertyWeaver` derives getters + PropNotify dependents (set forbidden)
 
 ## Config
 

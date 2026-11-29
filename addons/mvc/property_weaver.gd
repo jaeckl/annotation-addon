@@ -4,6 +4,9 @@ extends RefCounted
 ## Reads a script and returns the same source with a getter and a setter on
 ## each @Property. The container reloads that script. A subclass cannot
 ## redeclare the field, so the setter has to live on the original script.
+##
+## `@Formatted` fields (format addon) become derived: get runs FormatRuntime,
+## set is forbidden, and source `@Property` setters also notify dependents.
 
 
 static func prepare(script: GDScript) -> Dictionary:
@@ -20,6 +23,11 @@ static func prepare(script: GDScript) -> Dictionary:
 	if not String(names.get("error", "")).is_empty():
 		return {"error": String(names["error"])}
 	var properties: Array = names["names"]
+	var formatted := _formatted_fields(script, properties)
+	if not String(formatted.get("error", "")).is_empty():
+		return {"error": String(formatted["error"])}
+	var fields: Dictionary = formatted.get("fields", {})
+	var dependents: Dictionary = formatted.get("dependents", {})
 	var methods := _methods(lines)
 	var init_body := String(methods.get("_init", ""))
 	var pending := 0
@@ -36,7 +44,7 @@ static func prepare(script: GDScript) -> Dictionary:
 			pending += 1
 	if pending == 0:
 		return {}
-	return {"source": _rewrite(lines, properties)}
+	return {"source": _rewrite(lines, properties, fields, dependents, _name(script))}
 
 
 static func _has_property(script: GDScript) -> bool:
@@ -78,6 +86,87 @@ static func _take_property(_annotation: Object, target: Object, bucket: Dictiona
 	names.append(String(info.name))
 
 
+static func _formatted_fields(script: GDScript, properties: Array) -> Dictionary:
+	var formatted_type := _global_script("Formatted")
+	var runtime := _global_script("FormatRuntime")
+	if formatted_type == null:
+		return {"fields": {}, "dependents": {}}
+	if runtime == null:
+		return {"error": "MVC: @Formatted needs the format addon (FormatRuntime)."}
+	var property_set := {}
+	for property_name in properties:
+		property_set[String(property_name)] = true
+	var bucket := {
+		"fields": {},
+		"dependents": {},
+		"error": "",
+		"label": _name(script),
+		"property_set": property_set,
+	}
+	var current := script
+	while current != null and String(bucket["error"]).is_empty():
+		AnnotationUtils.for_each_annotation_initialized(formatted_type, current, _take_formatted.bind(bucket))
+		current = current.get_base_script()
+	if not String(bucket["error"]).is_empty():
+		return {"error": String(bucket["error"])}
+	return {"fields": bucket["fields"], "dependents": bucket["dependents"]}
+
+
+static func _take_formatted(annotation: Object, target: Object, bucket: Dictionary) -> void:
+	if not String(bucket["error"]).is_empty():
+		return
+	var label := String(bucket["label"])
+	if not (target is VariableInfo):
+		bucket["error"] = "MVC: @Formatted on %s belongs on a field." % label
+		return
+	var info := target as VariableInfo
+	if info.is_static:
+		bucket["error"] = "MVC: %s.%s is static and cannot be @Formatted." % [label, info.name]
+		return
+	var field := String(info.name)
+	var property_set: Dictionary = bucket["property_set"]
+	if not bool(property_set.get(field, false)):
+		bucket["error"] = "MVC: %s.%s is @Formatted without @Property." % [label, field]
+		return
+	var sources: Array = []
+	if annotation.has_method("sources"):
+		sources = annotation.call("sources")
+	elif annotation.get("from") is MemberRef:
+		sources = [annotation.get("from")]
+	elif annotation.get("from") is Array:
+		sources = annotation.get("from")
+	if sources.is_empty():
+		bucket["error"] = "MVC: %s.%s @Formatted needs from= MemberRef(s)." % [label, field]
+		return
+	var source_names: Array = []
+	var fields: Dictionary = bucket["fields"]
+	for item in sources:
+		var ref := item as MemberRef
+		if ref == null:
+			bucket["error"] = "MVC: %s.%s @Formatted from= needs MemberRef values." % [label, field]
+			return
+		if ref.kind != MemberRef.KIND_PROPERTY:
+			bucket["error"] = "MVC: %s.%s @Formatted from=%s is not a property." % [label, field, ref.as_string()]
+			return
+		var source_name := String(ref.member_name)
+		if not bool(property_set.get(source_name, false)):
+			bucket["error"] = "MVC: %s.%s @Formatted from=%s is not an @Property." % [label, field, ref.as_string()]
+			return
+		if fields.has(source_name):
+			bucket["error"] = "MVC: %s.%s @Formatted cannot read another @Formatted field %s." % [label, field, source_name]
+			return
+		source_names.append(source_name)
+	var key := String(annotation.get("key"))
+	var template := String(annotation.get("template"))
+	fields[field] = {"key": key, "template": template, "sources": source_names}
+	var dependents: Dictionary = bucket["dependents"]
+	for source_name in source_names:
+		var list: Array = dependents.get(source_name, [])
+		if not list.has(field):
+			list.append(field)
+		dependents[source_name] = list
+
+
 static func _declaration(lines: PackedStringArray, property_name: String) -> String:
 	var prefix := "var %s" % property_name
 	for line in lines:
@@ -97,10 +186,11 @@ static func _declaration(lines: PackedStringArray, property_name: String) -> Str
 
 
 static func _generated(lines: PackedStringArray, property_name: String) -> bool:
-	return _block(lines, property_name).find("PropNotify.changed") >= 0
+	var block := _block(lines, property_name)
+	return block.find("PropNotify.changed") >= 0 or block.find("FormatRuntime.format") >= 0
 
 
-static func _rewrite(lines: PackedStringArray, properties: Array) -> String:
+static func _rewrite(lines: PackedStringArray, properties: Array, fields: Dictionary, dependents: Dictionary, type_name: String) -> String:
 	var output := PackedStringArray()
 	var index := 0
 	while index < lines.size():
@@ -117,7 +207,10 @@ static func _rewrite(lines: PackedStringArray, properties: Array) -> String:
 				index += 1
 			continue
 		var declaration := _declaration(lines, property_name)
-		output.append(_accessor(declaration, property_name))
+		if fields.has(property_name):
+			output.append(_formatted_accessor(declaration, property_name, fields[property_name], type_name))
+		else:
+			output.append(_accessor(declaration, property_name, dependents.get(property_name, []), fields))
 		index += 1
 	return "\n".join(output)
 
@@ -181,7 +274,7 @@ static func _has_setter(lines: PackedStringArray, property_name: String) -> bool
 	return false
 
 
-static func _accessor(declaration: String, property_name: String) -> String:
+static func _accessor(declaration: String, property_name: String, dependent_names: Array, fields: Dictionary) -> String:
 	var lines := PackedStringArray()
 	lines.append("%s:" % declaration)
 	lines.append("\tset(__next):")
@@ -190,10 +283,40 @@ static func _accessor(declaration: String, property_name: String) -> String:
 	lines.append("\t\t\treturn")
 	lines.append("\t\t%s = accepted.value" % property_name)
 	lines.append("\t\tPropNotify.changed(self, &\"%s\", accepted.value)" % property_name)
+	for dependent in dependent_names:
+		var dep := String(dependent)
+		if not fields.has(dep):
+			continue
+		lines.append("\t\tPropNotify.changed(self, &\"%s\", %s)" % [dep, _format_expr(fields[dep])])
 	lines.append("\tget:")
 	lines.append("\t\tPropNotify.read(self, &\"%s\")" % property_name)
 	lines.append("\t\treturn %s" % property_name)
 	return "\n".join(lines)
+
+
+static func _formatted_accessor(declaration: String, property_name: String, meta: Dictionary, type_name: String) -> String:
+	var lines := PackedStringArray()
+	lines.append("%s:" % declaration)
+	lines.append("\tset(__next):")
+	lines.append("\t\tpush_error(\"MVC: %s.%s is @Formatted and cannot be set.\")" % [type_name, property_name])
+	lines.append("\tget:")
+	lines.append("\t\tPropNotify.read(self, &\"%s\")" % property_name)
+	lines.append("\t\treturn %s" % _format_expr(meta))
+	return "\n".join(lines)
+
+
+static func _format_expr(meta: Dictionary) -> String:
+	var key := _quote(String(meta.get("key", "")))
+	var template := _quote(String(meta.get("template", "")))
+	var parts := PackedStringArray()
+	for source_name in meta.get("sources", []):
+		parts.append(String(source_name))
+	var args := ", ".join(parts)
+	return "FormatRuntime.format(%s, [%s], {}, %s)" % [key, args, template]
+
+
+static func _quote(text: String) -> String:
+	return "\"%s\"" % text.replace("\\", "\\\\").replace("\"", "\\\"")
 
 
 static func _methods(lines: PackedStringArray) -> Dictionary:
@@ -269,6 +392,16 @@ static func _ident(text: String) -> bool:
 		return false
 	var code := text.unicode_at(0)
 	return (code >= 65 and code <= 90) or (code >= 97 and code <= 122) or (code >= 48 and code <= 57) or code == 95
+
+
+static func _global_script(class_name_str: String) -> GDScript:
+	for entry in ProjectSettings.get_global_class_list():
+		if String(entry.get("class", "")) != class_name_str:
+			continue
+		if String(entry.get("language", "")) != "GDScript":
+			return null
+		return load(String(entry.get("path", ""))) as GDScript
+	return null
 
 
 static func _name(script: GDScript) -> String:

@@ -4,8 +4,8 @@
 class_name TdHudController
 extends RefCounted
 
-## Binds TdHudModel to TdHudView. Fills structured fields, then TdFormat
-## produces the bound display strings.
+## Binds TdHudModel to TdHudView. Fills structured fields; woven @Formatted
+## props refresh via PropNotify. TdFormat remains for unmarked upgrade copy.
 
 @Inject var view: TdHudView
 @Inject var model: TdHudModel
@@ -48,7 +48,7 @@ func tick(_delta: float) -> void:
 
 
 func _sync() -> void:
-	if model == null or format == null:
+	if model == null:
 		return
 	if wallet != null:
 		model.gold = wallet.gold
@@ -63,14 +63,12 @@ func _sync() -> void:
 		model.has_selection = towers.selected != null
 		model.upgrade_cost = towers.selected.upgrade_cost() if towers.selected != null else -1
 		model.upgrade_disabled = (not model.has_selection) or model.upgrade_cost < 0
-	_present()
+	_present_upgrade()
 
 
-func _present() -> void:
-	model.gold_text = format.gold(model.gold)
-	model.lives_text = format.lives(model.lives)
-	model.wave_text = format.wave(model.wave_index, model.wave_count)
-	model.status_text = format.status(model.build_label, model.build_cost)
+func _present_upgrade() -> void:
+	if format == null:
+		return
 	if model.has_selection:
 		model.upgrade_text = format.upgrade(model.upgrade_cost)
 	else:

@@ -24,14 +24,11 @@ func test_format_runtime_apply_on_hud_model() -> void:
 	model.gold = 40
 	model.wave_index = 2
 	model.wave_count = 9
-	var fallbacks := {
-		"td.hud.gold": "Gold: %d",
-		"td.hud.wave": "Wave: %d / %d",
-	}
 	var gold_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "gold_text")
-	assert_eq(FormatRuntime.apply(model, gold_mark as Formatted, fallbacks), "Gold: 40")
+	assert_eq(FormatRuntime.apply(model, gold_mark as Formatted), "Gold: 40")
 	var wave_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "wave_text")
-	assert_eq(FormatRuntime.apply(model, wave_mark as Formatted, fallbacks), "Wave: 2 / 9")
+	assert_eq(FormatRuntime.apply(model, wave_mark as Formatted), "Wave: 2 / 9")
+	assert_eq((gold_mark as Formatted).template, "Gold: %d")
 
 
 func test_hud_formatted_from_array() -> void:
