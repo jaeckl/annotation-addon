@@ -30,6 +30,15 @@ CI / addon demos keep `res://samples/ioc/demo.tscn` as the default main scene in
 
 Kill creeps → gold → buy towers → upgrade towers (no sell).
 
+## Modulith seams
+
+- `TdBattle` = thin shell / scene root / draw surface
+- `TdBattleLoop` = combat-step application service
+- `TdBattleOverlay` = pause/save/menu flow
+- `TdPauseInput` = ALWAYS input adapter for Esc only
+- `TdTowerField`, `TdWaveDirector`, `TdWallet`, `TdMatchFlow` = run-domain modules
+- `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
+
 ## Config
 
 `game/td/config/td.cfg` → `TdSettings` (`@ConfigurationProperties`): gold, lives, `cell_size`, `grid_width` / `grid_height`, wave cadence, select radius, projectile speed. No parallel hardcodes for those knobs.

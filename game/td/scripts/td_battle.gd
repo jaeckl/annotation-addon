@@ -1,76 +1,30 @@
 class_name TdBattle
 extends Node2D
 
-## Battle world + pause/end overlays. HUD is TdHudView (MVC).
-## Run products bind this root via @OnSceneEnter(TdBattle).
-## Esc lives on TdPauseInput (@ProcessMode ALWAYS) so play input stays pausable.
+## Thin battle shell. Scene-scoped modules own combat loop, overlays, input,
+## HUD, and world binding. This root mostly keeps draw + redraw timing.
 
 @Inject var settings: TdSettings
-@Inject var waves: TdWaveDirector
-@Inject var towers: TdTowerField
-@Inject var flow: TdMatchFlow
-@Inject var slots: SaveSlots
-@Inject var runs: Runs
-@Inject var battle_input: TdBattleInput
-@Inject var hud: TdHudController
+@Inject var loop: TdBattleLoop
+@Inject var overlay: TdBattleOverlay
 @Inject var pause_input: TdPauseInput
-
-@onready var pause_panel: Control = $CanvasLayer/Pause
-@onready var end_panel: Control = $CanvasLayer/End
 
 
 func _ready() -> void:
-	# Overlays + redraw while MatchFlow pauses the tree. Esc is TdPauseInput.
+	# Draw + overlay refresh must keep running while MatchFlow pauses the tree.
+	# Esc itself is handled by TdPauseInput.
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	pause_panel.visible = false
-	end_panel.visible = false
-	$CanvasLayer/Pause/Resume.pressed.connect(_resume)
-	$CanvasLayer/Pause/Save.pressed.connect(_save)
-	$CanvasLayer/Pause/Menu.pressed.connect(_to_menu)
-	$CanvasLayer/End/Menu.pressed.connect(_to_menu)
+	if overlay != null:
+		overlay.attach(self)
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
-	var playing: bool = flow == null or flow.state == TdMatchFlow.Phase.PLAYING
-	if playing:
-		if waves != null:
-			waves.advance_creeps(delta)
-		if towers != null and waves != null:
-			towers.tick(delta, waves.creeps)
-	_refresh_panels()
+	if loop != null:
+		loop.advance(delta)
+	if overlay != null:
+		overlay.refresh()
 	queue_redraw()
-
-
-func _resume() -> void:
-	if flow != null and flow.state == TdMatchFlow.Phase.PAUSED:
-		flow.try_goto(TdMatchFlow.Phase.PLAYING)
-
-
-func _save() -> void:
-	if slots != null:
-		slots.write("td1")
-
-
-func _to_menu() -> void:
-	if flow != null and flow.state == TdMatchFlow.Phase.PAUSED:
-		flow.try_goto(TdMatchFlow.Phase.PLAYING)
-	var tree := get_tree()
-	if runs != null and runs.is_open():
-		runs.end()
-	tree.paused = false
-	tree.change_scene_to_file("res://game/td/td_main.tscn")
-
-
-func _refresh_panels() -> void:
-	if flow == null:
-		return
-	pause_panel.visible = flow.state == TdMatchFlow.Phase.PAUSED
-	end_panel.visible = flow.state == TdMatchFlow.Phase.WON or flow.state == TdMatchFlow.Phase.LOST
-	if flow.state == TdMatchFlow.Phase.WON:
-		$CanvasLayer/End/Title.text = "You win"
-	elif flow.state == TdMatchFlow.Phase.LOST:
-		$CanvasLayer/End/Title.text = "Defeat"
 
 
 func _draw() -> void:
