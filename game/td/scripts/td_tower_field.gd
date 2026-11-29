@@ -1,7 +1,5 @@
 @Persist
-@RunScope
-@Eager
-@Component
+@GameSystem
 class_name TdTowerField
 extends RefCounted
 

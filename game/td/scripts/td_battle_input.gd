@@ -1,6 +1,4 @@
-@RunScope
-@Eager
-@Component
+@GameSystem
 class_name TdBattleInput
 extends RefCounted
 
