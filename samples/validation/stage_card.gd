@@ -17,7 +17,7 @@ var folder: String = "res://samples/ioc"
 var mask: int = 3
 @AudioBus
 var bus: String = "Master"
-@InputAction
+@InputMapAction
 var action: String = "ui_accept"
 @Locale
 var locale: String = "en"

@@ -17,7 +17,7 @@ extends Resource
 @export var mask: int = 3
 @AudioBus
 @export var bus: String = "Master"
-@InputAction
+@InputMapAction
 @export var action: String = "ui_accept"
 @Locale
 @export var locale: String = "en"

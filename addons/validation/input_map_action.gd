@@ -1,4 +1,4 @@
-class_name InputAction
+class_name InputMapAction
 extends Constraint
 
 ## Matches an action InputMap has. The built-in ui_accept action is one.
