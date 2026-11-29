@@ -4,10 +4,16 @@
 class_name TdMenuModel
 extends RefCounted
 
-## Menu presentation state. Controller refreshes from SaveSlots.
+## Structured menu view-model + formatter-produced status text.
 
 @Property
-var status_text: String = "No save yet — start a new game"
+var has_save: bool = false
+
+@Property
+var ioc_ready: bool = true
 
 @Property
 var continue_disabled: bool = true
+
+@Property
+var status_text: String = "No save yet — start a new game"

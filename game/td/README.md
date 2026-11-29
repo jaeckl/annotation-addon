@@ -39,6 +39,7 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 - `TdPauseInput` = ALWAYS input adapter for Esc only
 - `TdTowerField`, `TdWaveDirector`, `TdWallet`, `TdMatchFlow` = run-domain modules
 - `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
+- `TdFormat` = presentation formatter (key + English fallback; not AOP)
 
 ## Config
 

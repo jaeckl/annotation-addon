@@ -4,10 +4,11 @@
 class_name TdMenuController
 extends RefCounted
 
-## Main-menu MVC. New Game / Continue live here; painted td_main is only a shell.
+## Main-menu MVC. Structured model fields + TdFormat for status copy.
 
 @Inject var view: TdMenuView
 @Inject var model: TdMenuModel
+@Inject var format: TdFormat
 @Inject var runs: Runs
 @Inject var slots: SaveSlots
 @Inject var screens: ScreenHost
@@ -28,13 +29,18 @@ func arm() -> void:
 
 
 func _refresh() -> void:
-	if slots == null:
-		model.status_text = "IOCMainLoop missing — set application/run/main_loop_type to IOCMainLoop"
-		model.continue_disabled = true
+	if format == null:
 		return
-	var has := slots.has("td1")
-	model.continue_disabled = not has
-	model.status_text = "Save slot td1 ready" if has else "No save yet — start a new game"
+	if slots == null:
+		model.ioc_ready = false
+		model.has_save = false
+		model.continue_disabled = true
+		model.status_text = format.menu_no_ioc()
+		return
+	model.ioc_ready = true
+	model.has_save = slots.has("td1")
+	model.continue_disabled = not model.has_save
+	model.status_text = format.menu_ready() if model.has_save else format.menu_empty()
 
 
 func _new_game() -> void:
@@ -43,7 +49,8 @@ func _new_game() -> void:
 	if runs.is_open():
 		runs.end()
 	if not runs.start():
-		model.status_text = "Could not start run"
+		if format != null:
+			model.status_text = format.menu_start_fail()
 		return
 	if slots != null:
 		slots.pending_slot = ""
@@ -52,8 +59,10 @@ func _new_game() -> void:
 
 func _continue() -> void:
 	if slots == null or not slots.has("td1"):
-		model.status_text = "No save in slot td1"
+		model.has_save = false
 		model.continue_disabled = true
+		if format != null:
+			model.status_text = format.menu_no_save()
 		return
 	slots.pending_slot = "td1"
 	if runs != null and runs.is_open():

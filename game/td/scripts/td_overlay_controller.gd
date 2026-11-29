@@ -4,10 +4,15 @@
 class_name TdOverlayController
 extends RefCounted
 
-## Pause / end overlay MVC. Replaces hand-wired TdBattleOverlay node digs.
+## Pause / end overlay MVC. Structured end_kind + TdFormat for titles.
+
+const END_NONE := 0
+const END_WIN := 1
+const END_LOST := 2
 
 @Inject var view: TdOverlayView
 @Inject var model: TdOverlayModel
+@Inject var format: TdFormat
 @Inject var runs: Runs
 @Inject var slots: SaveSlots
 @Inject var screens: ScreenHost
@@ -42,16 +47,21 @@ func tick(_delta: float) -> void:
 
 func _sync() -> void:
 	var flow := _flow()
-	if flow == null:
+	if flow == null or format == null:
 		model.pause_visible = false
 		model.end_visible = false
+		model.end_kind = END_NONE
 		return
 	model.pause_visible = flow.state == TdMatchFlow.Phase.PAUSED
 	model.end_visible = flow.state == TdMatchFlow.Phase.WON or flow.state == TdMatchFlow.Phase.LOST
 	if flow.state == TdMatchFlow.Phase.WON:
-		model.end_title = "You win"
+		model.end_kind = END_WIN
+		model.end_title = format.end_win()
 	elif flow.state == TdMatchFlow.Phase.LOST:
-		model.end_title = "Defeat"
+		model.end_kind = END_LOST
+		model.end_title = format.end_lost()
+	else:
+		model.end_kind = END_NONE
 
 
 func _resume() -> void:

@@ -5,8 +5,37 @@
 class_name TdHudModel
 extends RefCounted
 
-## HUD state for Bindings. Wallet / waves / towers push values here.
+## Structured HUD view-model. Controllers fill raw fields, then TdFormat
+## writes the bound display strings.
 
+@Property
+var gold: int = 0
+
+@Property
+var lives: int = 0
+
+@Property
+var wave_index: int = 1
+
+@Property
+var wave_count: int = 1
+
+@Property
+var build_label: String = "Arrow"
+
+@Property
+var build_cost: int = 0
+
+@Property
+var upgrade_cost: int = -1
+
+@Property
+var has_selection: bool = false
+
+@Property
+var upgrade_disabled: bool = true
+
+## Bound display strings (formatter output).
 @Property
 var gold_text: String = "Gold: 0"
 
@@ -14,10 +43,10 @@ var gold_text: String = "Gold: 0"
 var lives_text: String = "Lives: 0"
 
 @Property
-var wave: String = "Wave: 1"
+var wave_text: String = "Wave: 1"
 
 @Property
-var status: String = "Build"
+var status_text: String = "Build"
 
 @Property
-var upgrade: String = "Upgrade"
+var upgrade_text: String = "Upgrade"
