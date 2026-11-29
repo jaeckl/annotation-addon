@@ -35,14 +35,17 @@ var has_selection: bool = false
 @Property
 var upgrade_disabled: bool = true
 
-## Bound display strings (formatter output).
+## Bound display strings. @Formatted(from = Type::member) is a MemberRef.
 @Property
+@Formatted(from = TdHudModel::gold, key = "td.hud.gold")
 var gold_text: String = "Gold: 0"
 
 @Property
+@Formatted(from = TdHudModel::lives, key = "td.hud.lives")
 var lives_text: String = "Lives: 0"
 
 @Property
+@Formatted(from = TdHudModel::wave_index, key = "td.hud.wave")
 var wave_text: String = "Wave: 1"
 
 @Property
