@@ -19,6 +19,9 @@ const KEY_MENU_EMPTY := "td.menu.save_empty"
 const KEY_MENU_NO_IOC := "td.menu.no_ioc"
 const KEY_MENU_START_FAIL := "td.menu.start_fail"
 const KEY_MENU_NO_SAVE := "td.menu.no_save"
+const KEY_SAVE_OK := "td.save.ok"
+const KEY_SAVE_FAIL := "td.save.fail"
+const KEY_SAVE_RETRY := "td.save.retry"
 const KEY_END_WIN := "td.overlay.win"
 const KEY_END_LOST := "td.overlay.lost"
 
@@ -35,9 +38,16 @@ const _FALLBACK := {
 	KEY_MENU_NO_IOC: "IOCMainLoop missing — set application/run/main_loop_type to IOCMainLoop",
 	KEY_MENU_START_FAIL: "Could not start run",
 	KEY_MENU_NO_SAVE: "No save in slot td1",
+	KEY_SAVE_OK: "Game saved",
+	KEY_SAVE_FAIL: "Could not save — tap Retry",
+	KEY_SAVE_RETRY: "Retry",
 	KEY_END_WIN: "You win",
 	KEY_END_LOST: "Defeat",
 }
+
+
+func fallbacks() -> Dictionary:
+	return _FALLBACK.duplicate()
 
 
 func gold(amount: int) -> String:
@@ -84,6 +94,14 @@ func menu_start_fail() -> String:
 
 func menu_no_save() -> String:
 	return _fmt(KEY_MENU_NO_SAVE, [])
+
+
+func save_ok() -> String:
+	return _fmt(KEY_SAVE_OK, [])
+
+
+func save_fail() -> String:
+	return _fmt(KEY_SAVE_FAIL, [])
 
 
 func end_win() -> String:
