@@ -2850,6 +2850,10 @@ func _class_product(script: GDScript) -> ComponentDefinition:
 
 
 func _scan(script: GDScript) -> void:
+	# Annotation types may carry @Component/@RunScope as meta for stereotypes.
+	# They are not products.
+	if _is_annotation_type(script):
+		return
 	_reject_misplaced_async(script)
 	_reject_misplaced_advice(script)
 	_reject_misplaced_pooled(script)
@@ -4258,7 +4262,11 @@ func _pointcut_ok(pointcut: Variant) -> bool:
 	var script := pointcut as GDScript
 	if script == null:
 		return false
-	return script.get_instance_base_type() == &"GDScriptAnnotation"
+	return _is_annotation_type(script)
+
+
+func _is_annotation_type(script: GDScript) -> bool:
+	return script != null and script.get_instance_base_type() == &"GDScriptAnnotation"
 
 
 func _script_name(script: GDScript) -> String:

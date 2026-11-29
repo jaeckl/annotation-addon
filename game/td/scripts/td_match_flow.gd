@@ -5,9 +5,7 @@
 	3: [0],
 	4: [0],
 })
-@RunScope
-@Eager
-@Component
+@GameSystem
 class_name TdMatchFlow
 extends FsmObject
 
