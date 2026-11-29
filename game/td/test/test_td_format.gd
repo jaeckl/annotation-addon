@@ -19,6 +19,21 @@ func test_hud_member_ref_syntax() -> void:
 	assert_eq(formatted.key, "td.hud.gold")
 
 
+func test_format_runtime_apply_on_hud_model() -> void:
+	var model := TdHudModel.new()
+	model.gold = 40
+	model.wave_index = 2
+	model.wave_count = 9
+	var fallbacks := {
+		"td.hud.gold": "Gold: %d",
+		"td.hud.wave": "Wave: %d / %d",
+	}
+	var gold_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "gold_text")
+	assert_eq(FormatRuntime.apply(model, gold_mark as Formatted, fallbacks), "Gold: 40")
+	var wave_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "wave_text")
+	assert_eq(FormatRuntime.apply(model, wave_mark as Formatted, fallbacks), "Wave: 2 / 9")
+
+
 func test_hud_formatted_from_array() -> void:
 	var wave_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "wave_text")
 	assert_not_null(wave_mark, "wave_text is @Formatted")

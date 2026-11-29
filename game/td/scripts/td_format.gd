@@ -95,14 +95,4 @@ func end_lost() -> String:
 
 
 func _fmt(key: String, args: Array) -> String:
-	var template := _template(key)
-	if args.is_empty():
-		return template
-	return template % args
-
-
-func _template(key: String) -> String:
-	var translated := TranslationServer.translate(key)
-	if translated != key and not translated.is_empty():
-		return translated
-	return String(_FALLBACK.get(key, key))
+	return FormatRuntime.format(key, args, _FALLBACK)
