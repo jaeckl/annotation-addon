@@ -40,7 +40,7 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 - `TdTowerField`, `TdWaveDirector`, `TdWallet`, `TdMatchFlow` = run-domain modules
 - `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
 - `TdFormat` = presentation formatter (key + English fallback; not AOP)
-- `@Formatted(from = TdHudModel::gold)` = MemberRef source on display properties
+- `@Formatted(from = TdHudModel::gold)` = one MemberRef, or `from = [a, b]` for multi-placeholder `%` templates
 
 ## Config
 

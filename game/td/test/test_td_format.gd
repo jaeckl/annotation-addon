@@ -12,8 +12,30 @@ func test_hud_member_ref_syntax() -> void:
 	var mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "gold_text")
 	assert_not_null(mark, "gold_text is @Formatted")
 	var formatted := mark as Formatted
-	assert_true(formatted.from.equals(gold_ref), "from = TdHudModel::gold")
+	assert_true(formatted.from is MemberRef, "single from stays MemberRef")
+	assert_true((formatted.from as MemberRef).equals(gold_ref), "from = TdHudModel::gold")
+	assert_eq(formatted.sources().size(), 1)
+	assert_true((formatted.sources()[0] as MemberRef).equals(gold_ref))
 	assert_eq(formatted.key, "td.hud.gold")
+
+
+func test_hud_formatted_from_array() -> void:
+	var wave_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "wave_text")
+	assert_not_null(wave_mark, "wave_text is @Formatted")
+	var wave := wave_mark as Formatted
+	assert_true(wave.from is Array, "multi from is Array")
+	var wave_refs: Array = wave.sources()
+	assert_eq(wave_refs.size(), 2)
+	assert_eq((wave_refs[0] as MemberRef).as_string(), "TdHudModel::wave_index")
+	assert_eq((wave_refs[1] as MemberRef).as_string(), "TdHudModel::wave_count")
+	assert_eq(wave.key, "td.hud.wave")
+	var status_mark: Variant = AnnotationUtils.get_annotation_initialized(TdHudModel, Formatted, "status_text")
+	assert_not_null(status_mark, "status_text is @Formatted")
+	var status := status_mark as Formatted
+	var status_refs: Array = status.sources()
+	assert_eq(status_refs.size(), 2)
+	assert_eq((status_refs[0] as MemberRef).as_string(), "TdHudModel::build_label")
+	assert_eq((status_refs[1] as MemberRef).as_string(), "TdHudModel::build_cost")
 
 
 func test_format_uses_stable_keys_with_english_fallback() -> void:
