@@ -1,29 +1,24 @@
 class_name TdBattle
 extends Node2D
 
-## Thin battle shell. Scene-scoped modules own combat loop, overlays, input,
-## HUD, and world binding. This root mostly keeps draw + redraw timing.
+## Thin battle shell. Combat loop, overlays, input, HUD, and world binding
+## live in scene-scoped modules. This root keeps draw + redraw timing.
 
 @Inject var settings: TdSettings
 @Inject var loop: TdBattleLoop
-@Inject var overlay: TdBattleOverlay
+@Inject var overlay: TdOverlayController
 @Inject var pause_input: TdPauseInput
 
 
 func _ready() -> void:
-	# Draw + overlay refresh must keep running while MatchFlow pauses the tree.
-	# Esc itself is handled by TdPauseInput.
+	# Draw keeps running while MatchFlow pauses the tree.
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if overlay != null:
-		overlay.attach(self)
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
 	if loop != null:
 		loop.advance(delta)
-	if overlay != null:
-		overlay.refresh()
 	queue_redraw()
 
 

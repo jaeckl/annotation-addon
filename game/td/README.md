@@ -32,9 +32,10 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 
 ## Modulith seams
 
-- `TdBattle` = thin shell / scene root / draw surface
+- `TdBattle` / `td_main` = thin shells only
 - `TdBattleLoop` = combat-step application service
-- `TdBattleOverlay` = pause/save/menu flow
+- `TdMenuController` + `TdMenuModel` + `TdMenuView` = main menu MVC
+- `TdOverlayController` + `TdOverlayModel` + `TdOverlayView` = pause/end MVC
 - `TdPauseInput` = ALWAYS input adapter for Esc only
 - `TdTowerField`, `TdWaveDirector`, `TdWallet`, `TdMatchFlow` = run-domain modules
 - `TdHudController` + `TdHudModel` + `TdHudView` = HUD presentation module
@@ -56,7 +57,7 @@ Kill creeps → gold → buy towers → upgrade towers (no sell).
 | `@Process` | Waves, match flow, HUD sync |
 | `@EventListener` | Kills, leaks, run over |
 | FSM (`@StateMachine`, `@OnEnter`) | `TdMatchFlow` |
-| MVC (`@Model` / `@View` / `@Controller` / `@Bind` / `@Property`) | HUD |
+| MVC (`@Model` / `@View` / `@Controller` / `@Bind` / `@Property`) | Menu, pause/end overlay, HUD |
 | `@UnhandledInput` + `@OncePer` | Play clicks / hotkeys |
 | `@ProcessMode(ALWAYS)` | `TdPauseInput` Esc while tree paused |
 | `@TweenPlay` | Tower place pop |
