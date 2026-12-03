@@ -1,0 +1,80 @@
+[gd_resource type="Resource" script_class="TdCatalogData" format=3]
+
+[ext_resource type="Script" path="res://game/td/scripts/td_creep_spec.gd" id="1_bq1wq"]
+[ext_resource type="Script" path="res://game/td/scripts/td_catalog_data.gd" id="2_fijev"]
+[ext_resource type="Script" path="res://game/td/scripts/td_tower_spec.gd" id="3_koyt0"]
+
+[sub_resource type="Resource" id="Resource_gsnut"]
+script = ExtResource("1_bq1wq")
+id = &"runner"
+hp = 30
+speed = 55.0
+bounty = 6
+color = Color(0.9, 0.3, 0.3, 1)
+
+[sub_resource type="Resource" id="Resource_jffyg"]
+script = ExtResource("1_bq1wq")
+id = &"tank"
+hp = 120
+speed = 28.0
+bounty = 18
+radius = 16.0
+color = Color(0.35, 0.55, 0.35, 1)
+
+[sub_resource type="Resource" id="Resource_lhuah"]
+script = ExtResource("1_bq1wq")
+id = &"swarm"
+hp = 14
+speed = 70.0
+bounty = 3
+radius = 7.0
+color = Color(0.95, 0.8, 0.2, 1)
+
+[sub_resource type="Resource" id="Resource_0akmh"]
+script = ExtResource("1_bq1wq")
+id = &"boss"
+hp = 500
+speed = 22.0
+bounty = 80
+radius = 22.0
+color = Color(0.7, 0.1, 0.7, 1)
+
+[sub_resource type="Resource" id="Resource_r7aq6"]
+script = ExtResource("3_koyt0")
+id = &"arrow"
+label = "Arrow"
+color = Color(0.2, 0.75, 0.85, 1)
+build_cost = 40
+upgrade_cost = Array[int]([30, 50])
+damage = Array[int]([8, 12, 18])
+range_cells = Array[float]([2.2, 2.5, 2.9])
+cooldown = 0.45
+
+[sub_resource type="Resource" id="Resource_mt63p"]
+script = ExtResource("3_koyt0")
+id = &"cannon"
+label = "Cannon"
+color = Color(0.95, 0.45, 0.2, 1)
+build_cost = 65
+upgrade_cost = Array[int]([45, 70])
+damage = Array[int]([14, 22, 34])
+range_cells = Array[float]([1.8, 2.0, 2.3])
+cooldown = 0.9
+aoe = 1.1
+
+[sub_resource type="Resource" id="Resource_e8a7b"]
+script = ExtResource("3_koyt0")
+id = &"slow"
+label = "Slow"
+color = Color(0.65, 0.35, 0.9, 1)
+build_cost = 50
+upgrade_cost = Array[int]([35, 55])
+damage = Array[int]([2, 3, 4])
+range_cells = Array[float]([2.0, 2.3, 2.6])
+cooldown = 0.35
+slow = 0.45
+
+[resource]
+script = ExtResource("2_fijev")
+towers = Array[ExtResource("3_koyt0")]([SubResource("Resource_r7aq6"), SubResource("Resource_mt63p"), SubResource("Resource_e8a7b")])
+creeps = Array[ExtResource("1_bq1wq")]([SubResource("Resource_gsnut"), SubResource("Resource_jffyg"), SubResource("Resource_lhuah"), SubResource("Resource_0akmh")])

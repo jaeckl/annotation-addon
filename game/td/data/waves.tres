@@ -1,0 +1,117 @@
+[gd_resource type="Resource" script_class="TdWaveTable" format=3]
+
+[ext_resource type="Script" path="res://game/td/scripts/td_wave_table.gd" id="1_ydgc6"]
+[ext_resource type="Script" path="res://game/td/scripts/td_wave_spec.gd" id="2_k2prb"]
+[ext_resource type="Script" path="res://game/td/scripts/td_wave_entry.gd" id="3_8uwjw"]
+
+[sub_resource type="Resource" id="Resource_0tgmo"]
+script = ExtResource("3_8uwjw")
+count = 6
+
+[sub_resource type="Resource" id="Resource_7dh1p"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_0tgmo")])
+
+[sub_resource type="Resource" id="Resource_iq3em"]
+script = ExtResource("3_8uwjw")
+count = 8
+
+[sub_resource type="Resource" id="Resource_6tco3"]
+script = ExtResource("3_8uwjw")
+kind = &"swarm"
+count = 4
+
+[sub_resource type="Resource" id="Resource_2sy7w"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_iq3em"), SubResource("Resource_6tco3")])
+
+[sub_resource type="Resource" id="Resource_abj6w"]
+script = ExtResource("3_8uwjw")
+kind = &"tank"
+count = 3
+
+[sub_resource type="Resource" id="Resource_vym37"]
+script = ExtResource("3_8uwjw")
+count = 6
+
+[sub_resource type="Resource" id="Resource_c2djy"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_abj6w"), SubResource("Resource_vym37")])
+
+[sub_resource type="Resource" id="Resource_71ho2"]
+script = ExtResource("3_8uwjw")
+kind = &"swarm"
+count = 12
+
+[sub_resource type="Resource" id="Resource_x67ma"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_71ho2")])
+
+[sub_resource type="Resource" id="Resource_ulsav"]
+script = ExtResource("3_8uwjw")
+kind = &"tank"
+count = 4
+
+[sub_resource type="Resource" id="Resource_fyet1"]
+script = ExtResource("3_8uwjw")
+kind = &"swarm"
+count = 8
+
+[sub_resource type="Resource" id="Resource_iiceq"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_ulsav"), SubResource("Resource_fyet1")])
+
+[sub_resource type="Resource" id="Resource_7wh0g"]
+script = ExtResource("3_8uwjw")
+count = 10
+
+[sub_resource type="Resource" id="Resource_slm4l"]
+script = ExtResource("3_8uwjw")
+kind = &"tank"
+count = 4
+
+[sub_resource type="Resource" id="Resource_au34a"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_7wh0g"), SubResource("Resource_slm4l")])
+
+[sub_resource type="Resource" id="Resource_m7bk2"]
+script = ExtResource("3_8uwjw")
+kind = &"swarm"
+count = 16
+
+[sub_resource type="Resource" id="Resource_kuoth"]
+script = ExtResource("3_8uwjw")
+count = 8
+
+[sub_resource type="Resource" id="Resource_b31a0"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_m7bk2"), SubResource("Resource_kuoth")])
+
+[sub_resource type="Resource" id="Resource_febe8"]
+script = ExtResource("3_8uwjw")
+kind = &"tank"
+count = 6
+
+[sub_resource type="Resource" id="Resource_jgtnq"]
+script = ExtResource("3_8uwjw")
+count = 10
+
+[sub_resource type="Resource" id="Resource_bkvxx"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_febe8"), SubResource("Resource_jgtnq")])
+
+[sub_resource type="Resource" id="Resource_m6tu2"]
+script = ExtResource("3_8uwjw")
+kind = &"boss"
+
+[sub_resource type="Resource" id="Resource_scj4n"]
+script = ExtResource("3_8uwjw")
+count = 8
+
+[sub_resource type="Resource" id="Resource_8npmi"]
+script = ExtResource("2_k2prb")
+entries = Array[ExtResource("3_8uwjw")]([SubResource("Resource_m6tu2"), SubResource("Resource_scj4n")])
+
+[resource]
+script = ExtResource("1_ydgc6")
+waves = Array[ExtResource("2_k2prb")]([SubResource("Resource_7dh1p"), SubResource("Resource_2sy7w"), SubResource("Resource_c2djy"), SubResource("Resource_x67ma"), SubResource("Resource_iiceq"), SubResource("Resource_au34a"), SubResource("Resource_b31a0"), SubResource("Resource_bkvxx"), SubResource("Resource_8npmi")])

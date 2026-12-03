@@ -12,16 +12,16 @@ config_version=5
 
 config/name="Annotation Addon"
 run/main_scene="res://samples/ioc/demo.tscn"
-config/features=PackedStringArray("4.8")
 run/main_loop_type="IOCMainLoop"
-
-[editor_plugins]
-
-enabled=PackedStringArray("res://addons/annotation_reflect/plugin.cfg", "res://addons/gut/plugin.cfg", "res://addons/prepare/plugin.cfg", "res://addons/validation/plugin.cfg")
+config/features=PackedStringArray("4.8")
 
 [audio]
 
 channels=6
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/annotation_reflect/plugin.cfg", "res://addons/format/plugin.cfg", "res://addons/gut/plugin.cfg", "res://addons/prepare/plugin.cfg", "res://addons/ui/plugin.cfg", "res://addons/validation/plugin.cfg")
 
 [input]
 
