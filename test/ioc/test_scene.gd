@@ -86,7 +86,7 @@ func test_scene_on_a_configuration_is_rejected() -> void:
 
 
 func test_a_refcounted_scene_is_rejected() -> void:
-	assert_true(_has("SpawnRef is @Scene and is not a Node."), "a packed scene root is a node")
+	assert_true(_has("SceneRefObject is @Scene and is not a Node."), "a packed scene root is a node")
 
 
 func test_a_missing_scene_is_rejected() -> void:
