@@ -4,7 +4,9 @@ extends RefCounted
 ## A product the container calls around construction. weave may return a
 ## dictionary of accessors and method source. before_ready runs after inject
 ## and before @Ready. before_scene_open runs when a scene root opens, before
-## scene-scoped products are built. inspect is not used.
+## scene-scoped products are built. inspect is not used. container is the
+## container that resolved the hook. It is set before the first call.
+var container: IOCContainer
 
 
 func weave(_script: GDScript) -> Variant:
