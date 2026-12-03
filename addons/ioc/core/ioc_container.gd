@@ -453,6 +453,22 @@ func _open_scene(root: Node) -> void:
 		_call_scene_records(_app_scene_enter, root)
 
 
+## Products a lookup from from_node can see, app and scene. A hook uses it to
+## find components by what their methods carry.
+func visible_products(from_node: Node = null) -> Array:
+	return _visible_definitions(from_node)
+
+
+## The instance of one product, built when it is not yet. Like resolve, it is
+## a lookup and not an injection.
+func product_of(definition: ComponentDefinition, from_node: Node = null) -> Object:
+	var holder := _injecting
+	_injecting = null
+	var found := _instance_of(definition, from_node)
+	_injecting = holder
+	return found
+
+
 func _visible_definitions(from_node: Node) -> Array:
 	var merged: Array = definitions.duplicate()
 	var root := _scene_root_of(from_node)
@@ -2910,7 +2926,9 @@ func _scan(script: GDScript) -> void:
 			return
 		_register_class_product(script)
 		return
-	if AnnotationUtils.has_annotation(script, Pooled):
+	# A Node script marked @Pooled without @Component is a spawn body. The
+	# Spawner recycles it, so the container does not own it.
+	if AnnotationUtils.has_annotation(script, Pooled) and not _is_node_script(script):
 		push_error("IOC: %s is @Pooled without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Scene):
 		push_error("IOC: %s is @Scene without @Component." % _script_name(script))
@@ -3883,6 +3901,7 @@ func _resolve_hooks() -> void:
 			continue
 		var instance := _instance_of(definition)
 		if instance is ContainerHook:
+			(instance as ContainerHook).container = self
 			_hooks.append(instance)
 
 
