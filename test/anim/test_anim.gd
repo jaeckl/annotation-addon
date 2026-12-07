@@ -68,3 +68,30 @@ func test_on_anim_started_and_finished() -> void:
 func test_scan_rejects_bad_shapes() -> void:
 	assert_true(_has("TweenBadPlain.flash is @TweenPlay and is not a Node"), "RefCounted cannot tween")
 	assert_true(_has("AnimBadBoth.bad @OnAnim needs exactly one of on_finished or on_started"), "one event kind")
+
+
+func test_binder_arms_without_ioc() -> void:
+	var binder := AnimBinder.new()
+	var host := AnimPlainHost.new()
+	binder.prepare(host)
+	add_child_autofree(host)
+	await get_tree().process_frame
+	var player := host.get_node("AnimationPlayer") as AnimationPlayer
+	assert_not_null(player, "player was added in _ready")
+	player.play("wave")
+	assert_eq(host.started_hits, 1, "started fired without the box")
+	var done: bool = await _pump_until(func() -> bool: return host.finished_hits >= 1)
+	assert_true(done, "finished fired without the box")
+
+
+func test_binder_plays_tween_without_ioc() -> void:
+	var binder := AnimBinder.new()
+	var flash := TweenPlainFlash.new()
+	add_child_autofree(flash)
+	await get_tree().process_frame
+	flash.modulate.a = 1.0
+	assert_true(binder.play(flash, &"flash"), "AnimBinder plays the recipe")
+	flash.flash()
+	assert_eq(flash.body_ran, 1, "method body still runs when called directly")
+	var moved: bool = await _pump_until(func() -> bool: return flash.modulate.a < 0.5)
+	assert_true(moved, "tween moved modulate.a toward 0 without AOP")
