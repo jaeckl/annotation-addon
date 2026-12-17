@@ -29,3 +29,14 @@ func missing() -> Variant:
 @GetMapping("/void")
 func nothing() -> void:
 	pass
+
+
+@GetMapping("/header")
+func header_echo(@RequestHeader(name="X-Token") token: String) -> Dictionary:
+	return {"token": token}
+
+
+@GetMapping("/created")
+@ResponseStatus(201)
+func created() -> Dictionary:
+	return {"ok": true}

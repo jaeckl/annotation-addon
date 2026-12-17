@@ -50,5 +50,26 @@ func test_an_unknown_route_is_404_and_a_wrong_verb_is_405() -> void:
 	assert_eq(_status(client.delete("/echo")), 405)
 
 
+func test_header_status_and_accept() -> void:
+	var client := HttpTestClient.new(dispatcher)
+	assert_eq(_status(client.get_request("/echo/header").header("X-Token", "abc")), 200)
+	assert_eq(String((client.exchange().json() as Dictionary).get("token", "")), "abc")
+	assert_eq(_status(client.get_request("/echo/header")), 400)
+	assert_eq(_status(client.get_request("/echo/created")), 201)
+	assert_eq(_status(client.get_request("/echo/p1").header("Accept", "application/xml")), 406)
+	assert_eq(_status(client.get_request("/echo/p1").header("Accept", "application/json")), 200)
+
+
+func test_in_process_transport_dispatches_without_a_port() -> void:
+	var transport := InProcessHttpTransport.new(dispatcher)
+	assert_eq(transport.listen("127.0.0.1", 0), OK)
+	var request := WebRequest.new()
+	request.method = "GET"
+	request.path = "/echo/p1"
+	var response := transport.handle(request)
+	assert_eq(response.status, 200)
+	assert_eq(String((JSON.parse_string(response.body_text()) as Dictionary).get("id", "")), "p1")
+
+
 func _status(client: HttpTestClient) -> int:
 	return client.exchange().response.status
