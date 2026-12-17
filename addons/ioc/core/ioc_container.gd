@@ -83,6 +83,10 @@ var _run_id := 0
 var _run_ending := false
 var _run_destroying := false
 var _injecting: ComponentDefinition
+## Extra feature tags for this container only. @ActiveFeatures on a web test
+## writes here before discover. ConditionalOnFeature reads them with OS tags.
+var test_features: PackedStringArray = PackedStringArray()
+var _eager_built := false
 
 
 func setup(tree: SceneTree) -> void:
@@ -210,6 +214,63 @@ func _parser_for(path: String) -> PropertySourceParser:
 
 
 func discover() -> void:
+	var scripts: Array = []
+	_begin_discover()
+	for global_name in _scripts:
+		scripts.append(_scripts[global_name])
+	_finish_discover(scripts, true)
+
+
+## Registers only the given scripts. The global class map is still loaded so
+## types resolve. A slice test uses this instead of discover(). build_eager
+## false leaves products unbuilt so a test can publish stand-ins first.
+func discover_only(scripts: Array, build_eager: bool = true) -> void:
+	_begin_discover()
+	var scan: Array = []
+	for item in scripts:
+		var script := item as GDScript
+		if script == null:
+			push_error("IOC: discover_only needs script references.")
+			continue
+		scan.append(script)
+		var global_name := String(script.get_global_name())
+		if not global_name.is_empty():
+			_scripts[global_name] = script
+	_finish_discover(scan, build_eager)
+
+
+## Builds eager app products. Call after discover_only(..., false) and after
+## publish_instance. A second call does nothing.
+func build_eager() -> void:
+	if _eager_built:
+		return
+	_eager_built = true
+	var app_products: Array = []
+	for definition in definitions:
+		if not (definition as ComponentDefinition).run:
+			app_products.append(definition)
+	_build_eager(app_products, null)
+	_open_existing_scenes()
+
+
+## Stores a ready instance as an app product. A web test uses this for a
+## @MockProduct stand-in before controllers are built. primary prefers it
+## when a real product of the same type is also registered.
+func publish_instance(type: GDScript, instance: Object, primary: bool = false) -> void:
+	if type == null or instance == null:
+		push_error("IOC: publish needs a type and an instance.")
+		return
+	if app_scope == null:
+		push_error("IOC: publish needs setup.")
+		return
+	_add_definition(type, [], _script_name(type), instance.get_script() as GDScript, null, &"", [], [])
+	var definition := _newest_definition()
+	definition.primary = primary
+	definition.init_mode = &"lazy"
+	app_scope.store(definition, instance)
+
+
+func _begin_discover() -> void:
 	_scripts.clear()
 	_property_roots.clear()
 	_deferred.clear()
@@ -228,6 +289,7 @@ func discover() -> void:
 	_pool_limit.clear()
 	_pool_release.clear()
 	_hooks.clear()
+	_eager_built = false
 	for entry in ProjectSettings.get_global_class_list():
 		if String(entry.get("language", "")) != "GDScript":
 			continue
@@ -240,17 +302,18 @@ func discover() -> void:
 	_register_cooldown_book()
 	_register_runs()
 	_register_ioc_properties()
-	for global_name in _scripts:
-		_scan(_scripts[global_name])
+
+
+func _finish_discover(scripts: Array, build: bool) -> void:
+	for item in scripts:
+		var script := item as GDScript
+		if script != null:
+			_scan(script)
 	_bind_scanned_properties()
 	_apply_deferred()
 	_resolve_hooks()
-	var app_products: Array = []
-	for definition in definitions:
-		if not (definition as ComponentDefinition).run:
-			app_products.append(definition)
-	_build_eager(app_products, null)
-	_open_existing_scenes()
+	if build:
+		build_eager()
 
 
 func configuration(script: GDScript) -> Object:
@@ -2840,6 +2903,39 @@ func _is_event(script: GDScript) -> bool:
 	return script == event_script or _extends_script(script, event_script)
 
 
+func _is_product_script(script: GDScript) -> bool:
+	if AnnotationUtils.has_annotation(script, Component):
+		return true
+	return _is_rest_controller(script)
+
+
+func _is_rest_controller(script: GDScript) -> bool:
+	var mark := _scripts.get("RestController") as GDScript
+	if script == null or mark == null:
+		return false
+	return AnnotationUtils.has_annotation(script, mark)
+
+
+func _rest_controller_admitted(script: GDScript, run: bool, scene_scoped: bool) -> bool:
+	var label := _script_name(script)
+	if AnnotationUtils.has_annotation(script, Lazy):
+		push_error("Web: %s is @Lazy. A REST controller is eager." % label)
+		return false
+	if run or scene_scoped:
+		push_error("Web: %s must stay app scoped." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Pooled):
+		push_error("Web: %s is @RestController and @Pooled." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Scene):
+		push_error("Web: %s is @RestController and @Scene." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Aspect):
+		push_error("Web: %s is @RestController and @Aspect." % label)
+		return false
+	return true
+
+
 func _class_product(script: GDScript) -> ComponentDefinition:
 	var origin := _proxy_origin.get(script, script) as GDScript
 	for definition in definitions:
@@ -2863,6 +2959,9 @@ func _scan(script: GDScript) -> void:
 	_reject_misplaced_gates(script)
 	var run := AnnotationUtils.has_annotation(script, RunScope)
 	var scene_scoped := AnnotationUtils.has_annotation(script, SceneScoped)
+	if _is_rest_controller(script) and AnnotationUtils.has_annotation(script, Configuration):
+		push_error("Web: %s is @RestController and @Configuration." % _script_name(script))
+		return
 	if AnnotationUtils.has_annotation(script, Configuration):
 		if AnnotationUtils.has_annotation(script, Pooled):
 			push_error("IOC: %s is @Pooled on a configuration." % _script_name(script))
@@ -2882,7 +2981,9 @@ func _scan(script: GDScript) -> void:
 			push_error("IOC: %s is @ProcessMode on a configuration." % _script_name(script))
 		_register_configuration(script)
 		return
-	if AnnotationUtils.has_annotation(script, Component):
+	if _is_product_script(script):
+		if _is_rest_controller(script) and not _rest_controller_admitted(script, run, scene_scoped):
+			return
 		if AnnotationUtils.has_annotation(script, Pooled):
 			if run:
 				push_error("IOC: %s is @RunScope and @Pooled. A product has one scope." % _script_name(script))
@@ -2918,6 +3019,8 @@ func _scan(script: GDScript) -> void:
 		push_error("IOC: %s is @Eager without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Lazy):
 		push_error("IOC: %s is @Lazy without @Component." % _script_name(script))
+	if _is_rest_controller(script):
+		push_error("Web: %s is @RestController and was not registered." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Primary):
 		push_error("IOC: %s is @Primary without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, ProcessMode):
@@ -3488,6 +3591,8 @@ func _register_class_product(script: GDScript) -> void:
 	var init_mode := _read_init_mode(script, &"")
 	if init_mode == &"bad":
 		return
+	if _is_rest_controller(script) and init_mode == &"":
+		init_mode = &"eager"
 	_add_definition(script, _qualifiers(script, "script", &"", &""), _script_name(script), script, null, &"", parameters, fields)
 	_newest_definition().run = run
 	_newest_definition().scene = scene_scoped
@@ -3577,7 +3682,9 @@ func _condition_context() -> ConditionContext:
 	if _applying_deferred or _applying_scene:
 		visible = _registry_products
 	var root: Node = _active_scene_root if _applying_scene else null
-	return ConditionContext.new(environment, visible, root)
+	var context := ConditionContext.new(environment, visible, root)
+	context.features = test_features
+	return context
 
 
 func _conditions(script: GDScript, kind: String, member: StringName) -> Array:
