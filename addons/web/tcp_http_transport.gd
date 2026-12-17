@@ -52,11 +52,15 @@ func poll() -> void:
 				buffer.append_array(chunk[1])
 				client["buffer"] = buffer
 				client["seen"] = Time.get_ticks_msec()
+		if bool(client.get("parsed", false)):
+			kept.append(client)
+			continue
 		if Time.get_ticks_msec() - int(client.get("seen", 0)) > idle_timeout_ms:
 			peer.disconnect_from_host()
 			continue
 		var exchange := _try_parse(client)
 		if exchange != null:
+			client["parsed"] = true
 			client["exchange"] = exchange
 			_ready.append(exchange)
 		kept.append(client)
@@ -115,15 +119,14 @@ func local_port() -> int:
 
 func _try_parse(client: Dictionary) -> WebExchange:
 	var buffer: PackedByteArray = client.get("buffer")
-	var text := buffer.get_string_from_utf8()
-	var split := text.find("\r\n\r\n")
+	var split := _header_end(buffer)
 	if split == -1:
 		if buffer.size() > max_header_bytes:
 			return _reject(client, 431, "Headers too large.")
 		return null
 	if split > max_header_bytes:
 		return _reject(client, 431, "Headers too large.")
-	var head := text.substr(0, split)
+	var head := buffer.slice(0, split).get_string_from_utf8()
 	var lines := head.split("\r\n")
 	if lines.is_empty():
 		return _reject(client, 400, "Bad request line.")
@@ -149,7 +152,7 @@ func _try_parse(client: Dictionary) -> WebExchange:
 		return _reject(client, 400, "Bad Content-Length.")
 	if length > max_body_bytes:
 		return _reject(client, 413, "Body too large.")
-	var header_bytes := text.substr(0, split + 4).to_utf8_buffer().size()
+	var header_bytes := split + 4
 	if buffer.size() < header_bytes + length:
 		return null
 	var exchange := WebExchange.new()
@@ -178,8 +181,6 @@ func _reject(client: Dictionary, status: int, message: String) -> WebExchange:
 	exchange.request.path = "/"
 	exchange.response.json(JsonSupport.error_body(status, JsonSupport.reason(status), message, "/"), status)
 	exchange.aborted = true
-	client["parsed"] = true
-	client["exchange"] = exchange
 	return exchange
 
 
@@ -192,8 +193,8 @@ func _parse_query(raw: String) -> Dictionary:
 		var eq := text.find("=")
 		var key := text if eq == -1 else text.substr(0, eq)
 		var value := "" if eq == -1 else text.substr(eq + 1)
-		key = key.uri_decode().replace("+", " ")
-		value = value.uri_decode().replace("+", " ")
+		key = _decode_form(key)
+		value = _decode_form(value)
 		if query.has(key):
 			var existing: Variant = query[key]
 			if existing is Array:
@@ -203,6 +204,19 @@ func _parse_query(raw: String) -> Dictionary:
 		else:
 			query[key] = value
 	return query
+
+
+func _header_end(buffer: PackedByteArray) -> int:
+	if buffer.size() < 4:
+		return -1
+	for index in range(buffer.size() - 3):
+		if buffer[index] == 13 and buffer[index + 1] == 10 and buffer[index + 2] == 13 and buffer[index + 3] == 10:
+			return index
+	return -1
+
+
+func _decode_form(text: String) -> String:
+	return text.replace("+", " ").uri_decode()
 
 
 func _peer_for(exchange: WebExchange) -> StreamPeerTCP:

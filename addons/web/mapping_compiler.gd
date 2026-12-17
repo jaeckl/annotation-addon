@@ -18,7 +18,7 @@ func compile(script: GDScript, instance: Object) -> Array:
 		return rows
 	var label := _label(script)
 	if instance is Node:
-		push_error("Web: %s is @RestController on a Node." % label)
+		push_error("Web: %s is a Node. A REST controller extends RefCounted." % label)
 		return rows
 	if not _is_refcounted(script):
 		push_error("Web: %s must extend RefCounted." % label)
