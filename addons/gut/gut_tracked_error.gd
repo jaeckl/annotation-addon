@@ -42,8 +42,13 @@ func to_s() -> String:
 
 
 ## Returns [code]true[/code] if the error is a push_error.
+## Godot 4.8+ reports the C++ logger site as [code]VariantUtilityFunctions::push_error[/code]
+## instead of the bare [code]push_error[/code] name older builds used.
 func is_push_error():
-	return error_type != GutUtils.GUT_ERROR_TYPE and function == &"push_error"
+	if error_type == GutUtils.GUT_ERROR_TYPE:
+		return false
+	var fn := String(function)
+	return fn == "push_error" or fn.ends_with("::push_error")
 
 
 ## Returns [code]true[/code] if the error is an engine error.  This includes
@@ -54,7 +59,8 @@ func is_engine_error():
 
 
 func is_push_warning():
-	return function == &"push_warning"
+	var fn := String(function)
+	return fn == "push_warning" or fn.ends_with("::push_warning")
 
 
 ## Returns [code]true[/code] if the error is a GUT error.  Some fields may not
