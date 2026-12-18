@@ -71,6 +71,34 @@ func roots() -> Array:
 	return root.sorted_children()
 
 
+## Run one invocation from tokens (same parse → bind → convert → call path).
+func invoke(tokens: PackedStringArray, context: CliContext = null, mapper: FieldMapper = null) -> CliResult:
+	var ctx := context if context != null else CliContext.new()
+	return ArgvParser.new().parse_and_run(self, tokens, ctx, mapper)
+
+
+## Tokenize a console line and invoke. Applies CONSOLE no-quit policy when
+## context has no frontend set yet; pass a ConsoleFrontend-prepared context
+## to keep custom sinks.
+func invoke_line(line: String, context: CliContext = null, mapper: FieldMapper = null) -> CliResult:
+	var frontend := ConsoleFrontend.new(line)
+	return invoke_with(frontend, context, mapper)
+
+
+## Run one invocation through a CliFrontend (ArgvFrontend / ConsoleFrontend).
+func invoke_with(frontend: CliFrontend, context: CliContext = null, mapper: FieldMapper = null) -> CliResult:
+	var ctx := context if context != null else CliContext.new()
+	if frontend == null:
+		return CliResult.fail(2, "Cli: no frontend.")
+	var prepared := frontend.prepare(ctx)
+	if not bool(prepared.get("ok", false)):
+		var failed := CliResult.fail(2, String(prepared.get("message", "Cli: bad line.")))
+		failed.apply_to(ctx)
+		return failed
+	var tokens: PackedStringArray = prepared.get("tokens", PackedStringArray())
+	return invoke(tokens, ctx, mapper)
+
+
 func _ensure_path(path: PackedStringArray) -> CommandNode:
 	var node := root
 	var built := PackedStringArray()

@@ -191,7 +191,8 @@ func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: Parame
 	if option_mark is Option:
 		var mark := option_mark as Option
 		var names := _option_names(mark, pname)
-		var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, true)
+		var default_text := _resolve_param_default(mark.default_value, host_script, method_name, index)
+		var shaped := _shape_arity(mark.arity, type_code, default_text, mark.required, true)
 		if shaped.is_empty():
 			return {}
 		shaped["kind"] = "option"
@@ -199,7 +200,7 @@ func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: Parame
 		shaped["name"] = pname
 		shaped["names"] = names
 		shaped["description"] = mark.description
-		shaped["default"] = mark.default_value
+		shaped["default"] = default_text
 		shaped["hidden"] = mark.hidden
 		shaped["type"] = type_code
 		shaped["type_class"] = type_class
@@ -214,7 +215,8 @@ func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: Parame
 		var arg_name := mark.name.strip_edges()
 		if arg_name.is_empty():
 			arg_name = pname
-		var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, false)
+		var default_text := _resolve_param_default(mark.default_value, host_script, method_name, index)
+		var shaped := _shape_arity(mark.arity, type_code, default_text, mark.required, false)
 		if shaped.is_empty():
 			return {}
 		shaped["kind"] = "argument"
@@ -222,7 +224,7 @@ func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: Parame
 		shaped["name"] = arg_name
 		shaped["names"] = PackedStringArray()
 		shaped["description"] = mark.description
-		shaped["default"] = mark.default_value
+		shaped["default"] = default_text
 		shaped["hidden"] = false
 		shaped["type"] = type_code
 		shaped["type_class"] = type_class
@@ -353,6 +355,11 @@ func _shape_arity(raw_arity: String, type_code: int, default_value: String, requ
 		effectively_required = false
 	elif not is_option and min_count >= 1:
 		effectively_required = true
+	# Optional options with a default: presence is not required even when arity is "1".
+	if is_option and not required and not default_value.is_empty() and not multi and not is_flag:
+		effectively_required = false
+		if min_count > 0:
+			min_count = 0
 	return {
 		"arity": arity,
 		"arity_min": min_count,
@@ -361,6 +368,49 @@ func _shape_arity(raw_arity: String, type_code: int, default_value: String, requ
 		"multi": multi,
 		"required": effectively_required,
 	}
+
+
+## Annotation default_value wins; otherwise the GDScript parameter default literal.
+func _resolve_param_default(annotation_default: String, script: GDScript, method_name: StringName, param_index: int) -> String:
+	var marked := annotation_default.strip_edges()
+	if not marked.is_empty():
+		return marked
+	return _method_param_default_literal(script, method_name, param_index)
+
+
+func _method_param_default_literal(script: GDScript, method_name: StringName, param_index: int) -> String:
+	if script == null or param_index < 0:
+		return ""
+	var current := script
+	while current != null:
+		for item in current.get_script_method_list():
+			var info: Dictionary = item
+			if String(info.get("name", "")) != String(method_name):
+				continue
+			var args: Array = info.get("args", [])
+			var defaults: Array = info.get("default_args", [])
+			if defaults.is_empty():
+				return ""
+			var first_default := args.size() - defaults.size()
+			if param_index < first_default:
+				return ""
+			return _cli_default_literal(defaults[param_index - first_default])
+		current = current.get_base_script()
+	return ""
+
+
+func _cli_default_literal(value: Variant) -> String:
+	match typeof(value):
+		TYPE_NIL:
+			return ""
+		TYPE_BOOL:
+			return "true" if bool(value) else "false"
+		TYPE_INT, TYPE_FLOAT:
+			return str(value)
+		TYPE_STRING, TYPE_STRING_NAME:
+			return String(value)
+		_:
+			return str(value)
 
 
 func _slots_ok(slots: Array, label: String, method_name: StringName) -> bool:

@@ -22,6 +22,7 @@ func after_each() -> void:
 	ProjectSettings.set_setting("cli/enabled", null)
 	ProjectSettings.set_setting("cli/quit_after_command", null)
 	ProjectSettings.set_setting("cli/require_command", null)
+	ProjectSettings.set_setting("cli/console_enabled", null)
 
 
 func test_command_host_is_eager_product_without_component() -> void:
@@ -83,3 +84,30 @@ func test_cli_properties_defaults() -> void:
 	assert_true(props.help_enabled)
 	# before_each sets quit_after_command false so tests never SceneTree.quit.
 	assert_false(props.quit_after_command)
+	assert_false(props.console_enabled)
+
+
+func test_console_run_line_gated_and_no_quit() -> void:
+	var app := box.resolve(CliApplication) as CliApplication
+	var host := box.resolve(SaveCommands) as SaveCommands
+	var blocked := app.run_line("save write demo -f", box)
+	assert_null(blocked)
+	assert_eq(host.last_slot, "")
+	ProjectSettings.set_setting("cli/console_enabled", true)
+	ProjectSettings.set_setting("cli/quit_after_command", false)
+	box.shutdown()
+	box = IOCContainer.new()
+	box.setup(get_tree())
+	box.discover()
+	# Rediscover re-emits fixture Cli: errors (Lazy/Await/Mix/Node/Unmarked).
+	for err in get_errors():
+		err.handled = true
+	app = box.resolve(CliApplication) as CliApplication
+	host = box.resolve(SaveCommands) as SaveCommands
+	var props := box.resolve(CliProperties) as CliProperties
+	assert_true(props.console_enabled)
+	var result := app.run_line("save write demo -f", box)
+	assert_eq(result.code, 0)
+	assert_eq(host.last_slot, "demo")
+	assert_true(host.last_force)
+	assert_eq(app.last_result.code, 0)

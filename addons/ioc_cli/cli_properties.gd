@@ -10,3 +10,5 @@ extends RefCounted
 @export var fail_on_registry_error: bool = false
 @export var error_detail: bool = false
 @export var help_show_hidden: bool = false
+## In-game console runner (independent of argv cli/enabled). Default off.
+@export var console_enabled: bool = false
