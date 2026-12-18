@@ -340,7 +340,9 @@ func _shape_arity(raw_arity: String, type_code: int, default_value: String, requ
 	if arity.is_empty():
 		arity = "1"
 	# Bool options default to flags when arity is left at "1".
-	if is_option and arity == "1" and type_code == TYPE_BOOL and default_value.is_empty():
+	# A filled GDScript/annotation default (e.g. false → "false") must not
+	# keep the slot value-taking; flags still omit-ok via arity "0".
+	if is_option and arity == "1" and type_code == TYPE_BOOL:
 		arity = "0"
 	var parsed := CliArity.parse(arity)
 	if not bool(parsed.get("ok", false)):
