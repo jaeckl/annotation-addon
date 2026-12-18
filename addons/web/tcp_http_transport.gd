@@ -2,15 +2,22 @@ class_name TcpHttpTransport
 extends HttpTransport
 
 ## HTTP/1.1 listener on TCPServer. keep_alive false closes after one response.
+## Optional TLS via StreamPeerTLS when ssl_enabled (default false).
+## WebSocket upgrades complete HTTP 101 here and leave the stream open.
 var max_body_bytes: int = 1048576
 var max_header_bytes: int = 16384
 var idle_timeout_ms: int = 10000
 var keep_alive: bool = false
+var ssl_enabled: bool = false
+var ssl_key_path: String = ""
+var ssl_cert_path: String = ""
+var ssl_options: TLSOptions = null
 
 var _server := TCPServer.new()
 var _clients: Array = []
 var _ready: Array = []
 var _listening := false
+var _bind_address: String = "127.0.0.1"
 
 
 func listen(bind: String, port: int) -> Error:
@@ -18,6 +25,11 @@ func listen(bind: String, port: int) -> Error:
 	var address := bind.strip_edges()
 	if address.is_empty():
 		address = "127.0.0.1"
+	_bind_address = address
+	if ssl_enabled:
+		var prepared := _prepare_tls()
+		if prepared != OK:
+			return prepared
 	var err := _server.listen(port, address)
 	_listening = err == OK
 	return err
@@ -31,33 +43,36 @@ func poll() -> void:
 		if peer == null:
 			break
 		peer.set_no_delay(true)
-		_clients.append({
-			"peer": peer,
+		var client := {
+			"tcp": peer,
+			"stream": peer as StreamPeer,
 			"buffer": PackedByteArray(),
 			"seen": Time.get_ticks_msec(),
-		})
+			"tls_pending": false,
+		}
+		if ssl_enabled and ssl_options != null:
+			var tls := StreamPeerTLS.new()
+			var accept_err := tls.accept_stream(peer, ssl_options)
+			if accept_err != OK:
+				peer.disconnect_from_host()
+				continue
+			client["stream"] = tls
+			client["tls"] = tls
+			client["tls_pending"] = true
+		_clients.append(client)
 	var kept: Array = []
 	for item in _clients:
 		var client: Dictionary = item
-		var peer: StreamPeerTCP = client.get("peer")
-		if peer == null:
+		if bool(client.get("websocket", false)):
+			kept.append(client)
 			continue
-		peer.poll()
-		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+		if not _poll_stream(client):
 			continue
-		var available := peer.get_available_bytes()
-		if available > 0:
-			var chunk: Array = peer.get_data(available)
-			if int(chunk[0]) == OK:
-				var buffer: PackedByteArray = client.get("buffer")
-				buffer.append_array(chunk[1])
-				client["buffer"] = buffer
-				client["seen"] = Time.get_ticks_msec()
 		if bool(client.get("parsed", false)):
 			kept.append(client)
 			continue
 		if Time.get_ticks_msec() - int(client.get("seen", 0)) > idle_timeout_ms:
-			peer.disconnect_from_host()
+			_disconnect(client)
 			continue
 		var exchange := _try_parse(client)
 		if exchange != null:
@@ -77,8 +92,14 @@ func take_exchange() -> WebExchange:
 func write(exchange: WebExchange) -> void:
 	if exchange == null:
 		return
-	var peer := _peer_for(exchange)
-	if peer == null:
+	var client := _client_for(exchange)
+	if client.is_empty():
+		return
+	var stream: StreamPeer = client.get("stream")
+	if stream == null:
+		return
+	if exchange.attribute("websocket_upgrade") == true:
+		_write_websocket(exchange, client, stream)
 		return
 	var response := exchange.response
 	if response == null:
@@ -99,9 +120,9 @@ func write(exchange: WebExchange) -> void:
 	lines += "\r\n"
 	var bytes := lines.to_utf8_buffer()
 	bytes.append_array(response.body)
-	peer.put_data(bytes)
+	stream.put_data(bytes)
 	if close_after:
-		peer.disconnect_from_host()
+		_disconnect(client)
 		_drop(exchange)
 	else:
 		_reset_client(exchange)
@@ -109,14 +130,13 @@ func write(exchange: WebExchange) -> void:
 
 func close() -> void:
 	for item in _clients:
-		var peer: StreamPeerTCP = (item as Dictionary).get("peer")
-		if peer != null:
-			peer.disconnect_from_host()
+		_disconnect(item as Dictionary)
 	_clients.clear()
 	_ready.clear()
 	if _listening:
 		_server.stop()
 	_listening = false
+	ssl_options = null
 
 
 func local_port() -> int:
@@ -125,7 +145,69 @@ func local_port() -> int:
 	return _server.get_local_port()
 
 
+func _prepare_tls() -> Error:
+	if ssl_options != null:
+		return OK
+	if not ssl_key_path.is_empty() and not ssl_cert_path.is_empty():
+		var key := CryptoKey.new()
+		var cert := X509Certificate.new()
+		if key.load(ssl_key_path) != OK:
+			push_error("Web: could not load TLS key %s." % ssl_key_path)
+			return ERR_CANT_OPEN
+		if cert.load(ssl_cert_path) != OK:
+			push_error("Web: could not load TLS certificate %s." % ssl_cert_path)
+			return ERR_CANT_OPEN
+		ssl_options = TLSOptions.server(key, cert)
+		return OK
+	if not _is_loopback(_bind_address):
+		push_error("Web: server/ssl needs key and certificate paths when binding %s." % _bind_address)
+		return ERR_INVALID_PARAMETER
+	var crypto := Crypto.new()
+	var key := crypto.generate_rsa(2048)
+	var cert := crypto.generate_self_signed_certificate(key, "CN=localhost")
+	ssl_options = TLSOptions.server(key, cert)
+	return OK
+
+
+func _is_loopback(address: String) -> bool:
+	var value := address.strip_edges().to_lower()
+	return value == "127.0.0.1" or value == "::1" or value == "localhost"
+
+
+func _poll_stream(client: Dictionary) -> bool:
+	var tcp: StreamPeerTCP = client.get("tcp")
+	if tcp != null:
+		tcp.poll()
+		if tcp.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			return false
+	var tls: StreamPeerTLS = client.get("tls")
+	if tls != null:
+		tls.poll()
+		var status := tls.get_status()
+		if status == StreamPeerTLS.STATUS_HANDSHAKING:
+			return true
+		if status != StreamPeerTLS.STATUS_CONNECTED:
+			return false
+		client["tls_pending"] = false
+	if bool(client.get("tls_pending", false)):
+		return true
+	var stream: StreamPeer = client.get("stream")
+	if stream == null:
+		return false
+	var available := stream.get_available_bytes()
+	if available > 0:
+		var chunk: Array = stream.get_data(available)
+		if int(chunk[0]) == OK:
+			var buffer: PackedByteArray = client.get("buffer")
+			buffer.append_array(chunk[1])
+			client["buffer"] = buffer
+			client["seen"] = Time.get_ticks_msec()
+	return true
+
+
 func _try_parse(client: Dictionary) -> WebExchange:
+	if bool(client.get("tls_pending", false)):
+		return null
 	var buffer: PackedByteArray = client.get("buffer")
 	var split := _header_end(buffer)
 	if split == -1:
@@ -176,11 +258,50 @@ func _try_parse(client: Dictionary) -> WebExchange:
 	request.headers = headers
 	request.content_type = String(headers.get("content-type", ""))
 	request.body = buffer.slice(header_bytes, header_bytes + length)
-	var peer: StreamPeerTCP = client.get("peer")
-	if peer != null:
-		request.remote_address = peer.get_connected_host()
+	var tcp: StreamPeerTCP = client.get("tcp")
+	if tcp != null:
+		request.remote_address = tcp.get_connected_host()
+	if _is_websocket_upgrade(headers):
+		exchange.set_attribute("websocket_upgrade", true)
+		exchange.set_attribute("sec_websocket_key", String(headers.get("sec-websocket-key", "")))
+		var stream: StreamPeer = client.get("stream")
+		var session := WebSocketSession.new(stream)
+		session.path = request.path
+		session.query = request.query
+		session.headers = headers
+		session.remote_address = request.remote_address
+		exchange.set_attribute("websocket_session", session)
+		client["session"] = session
 	client["parsed"] = true
 	return exchange
+
+
+func _is_websocket_upgrade(headers: Dictionary) -> bool:
+	var upgrade := String(headers.get("upgrade", "")).to_lower()
+	var connection := String(headers.get("connection", "")).to_lower()
+	return upgrade == "websocket" and connection.find("upgrade") != -1
+
+
+func _write_websocket(exchange: WebExchange, client: Dictionary, stream: StreamPeer) -> void:
+	var key := String(exchange.attribute("sec_websocket_key"))
+	if key.is_empty():
+		exchange.response.status = 400
+		exchange.response.text("Missing Sec-WebSocket-Key.")
+		stream.put_data(("HTTP/1.1 400 Bad Request\r\nContent-Length: %d\r\n\r\n%s" % [
+			exchange.response.body.size(),
+			exchange.response.body_text(),
+		]).to_utf8_buffer())
+		_disconnect(client)
+		_drop(exchange)
+		return
+	stream.put_data(WebSocketFraming.upgrade_response(key))
+	client["websocket"] = true
+	exchange.response.status = 101
+	exchange.response.headers["upgrade"] = "websocket"
+	exchange.response.headers["connection"] = "Upgrade"
+	var session: Variant = exchange.attribute("websocket_session")
+	if session is WebSocketSession:
+		(session as WebSocketSession).mark_open()
 
 
 func _reject(client: Dictionary, status: int, message: String) -> WebExchange:
@@ -227,12 +348,23 @@ func _decode_form(text: String) -> String:
 	return text.replace("+", " ").uri_decode()
 
 
-func _peer_for(exchange: WebExchange) -> StreamPeerTCP:
+func _client_for(exchange: WebExchange) -> Dictionary:
 	for item in _clients:
 		var client: Dictionary = item
 		if client.get("exchange") == exchange:
-			return client.get("peer")
-	return null
+			return client
+	return {}
+
+
+func _peer_for(exchange: WebExchange) -> StreamPeerTCP:
+	var client := _client_for(exchange)
+	return client.get("tcp")
+
+
+func _disconnect(client: Dictionary) -> void:
+	var tcp: StreamPeerTCP = client.get("tcp")
+	if tcp != null:
+		tcp.disconnect_from_host()
 
 
 func _drop(exchange: WebExchange) -> void:
