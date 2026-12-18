@@ -13,3 +13,5 @@ extends RefCounted
 @export var fail_on_mapping_error: bool = false
 @export var cors_enabled: bool = false
 @export var keep_alive: bool = false
+@export var localhost_only: bool = false
+
