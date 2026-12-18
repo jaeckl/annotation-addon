@@ -26,6 +26,9 @@ func compile(script: GDScript, instance: Object) -> Array:
 	if _marked(script, "Controller") or _marked(script, "View") or _marked(script, "Model"):
 		push_error("Web: %s cannot combine @RestController with a screen mark." % label)
 		return rows
+	if _marked(script, "McpServer") or _marked(script, "Command"):
+		push_error("Web: %s cannot combine @RestController with @McpServer or @Command." % label)
+		return rows
 	var prefix := _class_prefix(script, label)
 	if prefix == "!":
 		return rows
