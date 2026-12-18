@@ -23,6 +23,11 @@ func _process(_delta: float) -> void:
 		var exchange := transport.take_exchange()
 		if exchange == null:
 			break
+		# WebSocket handlers may write frames; complete HTTP 101 first.
+		if not exchange.aborted and exchange.attribute("websocket_upgrade") == true:
+			transport.write(exchange)
+			dispatcher.dispatch(exchange)
+			continue
 		if not exchange.aborted:
 			dispatcher.dispatch(exchange)
 		transport.write(exchange)
@@ -49,6 +54,15 @@ func _start() -> void:
 		tcp.max_header_bytes = properties.max_header_bytes
 		tcp.idle_timeout_ms = properties.idle_timeout_ms
 		tcp.keep_alive = properties.keep_alive
+		tcp.ssl_enabled = properties.ssl
+		tcp.ssl_key_path = properties.ssl_key
+		tcp.ssl_cert_path = properties.ssl_cert
+	elif transport is EngineHttpTransport:
+		var engine := transport as EngineHttpTransport
+		engine.max_body_bytes = properties.max_body_bytes
+		engine.max_header_bytes = properties.max_header_bytes
+		engine.idle_timeout_ms = properties.idle_timeout_ms
+		engine.keep_alive = properties.keep_alive
 	var err := transport.listen(properties.address, properties.port)
 	if err != OK:
 		push_error("Web: listen failed on %s:%s." % [properties.address, properties.port])

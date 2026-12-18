@@ -14,4 +14,10 @@ extends RefCounted
 @export var cors_enabled: bool = false
 @export var keep_alive: bool = false
 @export var localhost_only: bool = false
+@export var ssl: bool = false
+@export var ssl_key: String = ""
+@export var ssl_cert: String = ""
+@export var openapi_enabled: bool = false
+@export var openapi_title: String = "API"
+@export var openapi_version: String = "1.0.0"
 

@@ -60,7 +60,9 @@ func compile(script: GDScript, instance: Object) -> Array:
 				continue
 			var verb := String(mapping.get("verb", "*"))
 			var consumes := String(mapping.get("consumes", ""))
-			if consumes.is_empty() and bool(plan.get("has_body", false)):
+			if consumes.is_empty() and bool(plan.get("has_parts", false)):
+				consumes = "multipart/form-data"
+			elif consumes.is_empty() and bool(plan.get("has_body", false)):
 				consumes = "application/json"
 			rows.append({
 				"verb": verb,
@@ -76,6 +78,8 @@ func compile(script: GDScript, instance: Object) -> Array:
 				"return_class": String(info.get("return_class", "")),
 				"return_void": _returns_void(script, method_name),
 				"has_body": bool(plan.get("has_body", false)),
+				"has_parts": bool(plan.get("has_parts", false)),
+				"websocket": bool(mapping.get("websocket", false)),
 				"cors": _cors(script, method_name, label),
 			})
 	return rows
@@ -125,6 +129,7 @@ func _method_mappings(script: GDScript, method_name: StringName) -> Array:
 	while current != null:
 		var bucket := {"found": found}
 		AnnotationUtils.for_each_annotation_initialized(RequestMapping, current, _take_mapping.bind(bucket, method_name))
+		AnnotationUtils.for_each_annotation_initialized(WebSocketMapping, current, _take_websocket.bind(bucket, method_name))
 		current = current.get_base_script()
 	return found
 
@@ -149,12 +154,32 @@ func _take_mapping(annotation: Object, target: Object, bucket: Dictionary, metho
 		"verb": verb,
 		"consumes": mapping.consumes,
 		"produces": mapping.produces if not mapping.produces.is_empty() else "application/json",
+		"websocket": false,
+	})
+
+
+func _take_websocket(annotation: Object, target: Object, bucket: Dictionary, method_name: StringName) -> void:
+	if not (target is FunctionInfo):
+		return
+	var info := target as FunctionInfo
+	if info.name != method_name:
+		return
+	var mapping := annotation as WebSocketMapping
+	if mapping == null:
+		return
+	bucket["found"].append({
+		"path": mapping.path,
+		"verb": "GET",
+		"consumes": "",
+		"produces": "application/json",
+		"websocket": true,
 	})
 
 
 func _bind_plan(script: GDScript, method_name: StringName, label: String) -> Dictionary:
 	var params: Array = []
 	var bodies := 0
+	var parts := 0
 	var list := ReflectionUtils.get_parameter_list(script, method_name)
 	for item in list:
 		var parameter := item as ParameterInfo
@@ -165,11 +190,16 @@ func _bind_plan(script: GDScript, method_name: StringName, label: String) -> Dic
 			return {"error": true}
 		if String(bound.get("source", "")) == "body":
 			bodies += 1
+		if String(bound.get("source", "")) == "part":
+			parts += 1
 		params.append(bound)
 	if bodies > 1:
 		push_error("Web: %s.%s has more than one @RequestBody." % [label, method_name])
 		return {"error": true}
-	return {"params": params, "has_body": bodies == 1}
+	if bodies > 0 and parts > 0:
+		push_error("Web: %s.%s cannot mix @RequestBody and @RequestPart." % [label, method_name])
+		return {"error": true}
+	return {"params": params, "has_body": bodies == 1, "has_parts": parts > 0}
 
 
 func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterInfo, label: String) -> Dictionary:
@@ -178,6 +208,7 @@ func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterIn
 	var query_mark: Variant = AnnotationUtils.get_annotation_initialized(script, RequestParam, method_name, parameter.name)
 	var body_mark: Variant = AnnotationUtils.get_annotation_initialized(script, RequestBody, method_name, parameter.name)
 	var header_mark: Variant = AnnotationUtils.get_annotation_initialized(script, RequestHeader, method_name, parameter.name)
+	var part_mark: Variant = AnnotationUtils.get_annotation_initialized(script, RequestPart, method_name, parameter.name)
 	var marks := 0
 	if path_mark != null:
 		marks += 1
@@ -186,6 +217,8 @@ func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterIn
 	if body_mark != null:
 		marks += 1
 	if header_mark != null:
+		marks += 1
+	if part_mark != null:
 		marks += 1
 	if marks > 1:
 		push_error("Web: %s.%s parameter %s has more than one bind mark." % [label, method_name, pname])
@@ -209,6 +242,12 @@ func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterIn
 		if header_name.is_empty():
 			header_name = pname
 		return {"source": "header", "name": header_name.to_lower(), "type": type_code, "type_class": type_class, "required": header.required, "default": header.default_value}
+	if part_mark is RequestPart:
+		var part := part_mark as RequestPart
+		var part_name := part.name.strip_edges()
+		if part_name.is_empty():
+			part_name = pname
+		return {"source": "part", "name": part_name, "type": type_code, "type_class": type_class, "required": part.required, "default": ""}
 	if body_mark is RequestBody:
 		if type_code == TYPE_DICTIONARY or type_code == TYPE_ARRAY:
 			return {"source": "body", "name": pname, "type": type_code, "type_class": type_class, "required": (body_mark as RequestBody).required, "default": ""}
@@ -231,8 +270,16 @@ func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterIn
 			"required": (body_mark as RequestBody).required,
 			"default": "",
 		}
-	if type_class == "WebExchange" or type_class == "WebRequest":
-		return {"source": "exchange" if type_class == "WebExchange" else "request", "name": pname, "type": type_code, "type_class": type_class, "required": false, "default": ""}
+	if type_class == "WebExchange" or type_class == "WebRequest" or type_class == "WebPrincipal" or type_class == "WebSocketSession":
+		var source := "exchange"
+		match type_class:
+			"WebRequest":
+				source = "request"
+			"WebPrincipal":
+				source = "principal"
+			"WebSocketSession":
+				source = "websocket"
+		return {"source": source, "name": pname, "type": type_code, "type_class": type_class, "required": false, "default": ""}
 	push_error("Web: %s.%s parameter %s has no bind mark." % [label, method_name, pname])
 	return {}
 

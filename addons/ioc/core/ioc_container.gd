@@ -82,6 +82,9 @@ var _run_node: Node
 var _run_id := 0
 var _run_ending := false
 var _run_destroying := false
+var _request_open := false
+var _request_exchange: WebExchange = null
+var _request_instances: Dictionary = {}
 var _injecting: ComponentDefinition
 ## Extra feature tags for this container only. @ActiveFeatures on a web test
 ## writes here before discover. ConditionalOnFeature reads them with OS tags.
@@ -126,6 +129,7 @@ func shutdown() -> void:
 	_exit_open_scenes()
 	_destroy_open()
 	_drop_runs()
+	close_request()
 	_drop_signal_links(-1)
 	_pooled.clear()
 	_pool_free.clear()
@@ -247,7 +251,8 @@ func build_eager() -> void:
 	_eager_built = true
 	var app_products: Array = []
 	for definition in definitions:
-		if not (definition as ComponentDefinition).run:
+		var product := definition as ComponentDefinition
+		if product != null and not product.run and not product.request:
 			app_products.append(definition)
 	_build_eager(app_products, null)
 	_open_existing_scenes()
@@ -301,6 +306,7 @@ func _begin_discover() -> void:
 	_register_instance_pools()
 	_register_cooldown_book()
 	_register_runs()
+	_register_requests()
 	_register_ioc_properties()
 
 
@@ -334,6 +340,12 @@ func _resolve_one(type: GDScript, qualifiers: Array, from_node: Node) -> Object:
 	if type == null:
 		push_error("IOC: resolve needs a script.")
 		return null
+	if _request_open and qualifiers.is_empty():
+		var type_name := String(type.get_global_name())
+		if type_name == "WebExchange":
+			return _request_exchange
+		if type_name == "WebPrincipal":
+			return current_principal()
 	if _pooled.has(type):
 		push_error("IOC: %s is pooled. Borrow it." % _script_name(type))
 		return null
@@ -348,6 +360,23 @@ func _instance_of(definition: ComponentDefinition, from_node: Node = null) -> Ob
 	if definition in _creating:
 		push_error("IOC: cycle while creating %s." % definition.label)
 		return null
+	if definition.request:
+		if not _request_admits(definition):
+			return null
+		var cached_request: Object = _request_instances.get(definition, null)
+		if cached_request != null:
+			return cached_request
+		_creating.append(definition)
+		var request_instance := _construct(definition, from_node)
+		if request_instance != null and not _inject_fields(request_instance, definition, from_node):
+			if request_instance is Node and is_instance_valid(request_instance):
+				(request_instance as Node).free()
+			request_instance = null
+		if request_instance != null:
+			_request_instances[definition] = request_instance
+			_hook_before_ready(request_instance)
+		_creating.erase(definition)
+		return request_instance
 	if definition.run:
 		if not _run_admits(definition):
 			return null
@@ -697,6 +726,17 @@ func _register_runs() -> void:
 	_remember(_newest_definition(), runs)
 
 
+func _register_requests() -> void:
+	var script := _scripts.get("Requests") as GDScript
+	if script == null:
+		# Requests lives in the same addon; missing only when class_name failed to load.
+		return
+	var requests := Requests.new()
+	requests.container = self
+	_add_definition(script, [], "Requests", script, null, &"", [], [])
+	_remember(_newest_definition(), requests)
+
+
 ## Binds framework settings from the property environment, like Spring Boot
 ## enabling a @ConfigurationProperties type from auto-configuration. Does not
 ## wait for a game @ConfigurationPropertiesScan. Applies default_init before
@@ -804,6 +844,8 @@ func _build_eager(products: Array, from_node: Node) -> bool:
 
 
 func _wants_eager(definition: ComponentDefinition) -> bool:
+	if definition.request:
+		return false
 	if definition.init_mode == &"eager":
 		return true
 	if definition.init_mode == &"lazy":
@@ -920,6 +962,82 @@ func _run_admits(definition: ComponentDefinition) -> bool:
 		push_error("IOC: the run is ending. %s is not built." % definition.label)
 		return false
 	return true
+
+
+func open_request(exchange: WebExchange) -> bool:
+	if _request_open:
+		push_error("IOC: a request is already open.")
+		return false
+	_request_open = true
+	_request_exchange = exchange
+	_request_instances.clear()
+	return true
+
+
+func close_request() -> void:
+	_request_instances.clear()
+	_request_exchange = null
+	_request_open = false
+
+
+func is_request_open() -> bool:
+	return _request_open
+
+
+func current_request() -> WebExchange:
+	return _request_exchange
+
+
+func current_principal() -> WebPrincipal:
+	if _request_exchange == null:
+		return null
+	var value: Variant = _request_exchange.attribute("principal")
+	if value is WebPrincipal:
+		return value as WebPrincipal
+	return null
+
+
+func resolve_request(type: GDScript, qualifiers: Array = []) -> Object:
+	if type == null:
+		push_error("IOC: resolve needs a script.")
+		return null
+	if not _request_open:
+		push_error("IOC: no request is open.")
+		return null
+	if type.get_global_name() == &"WebExchange":
+		return _request_exchange
+	if type.get_global_name() == &"WebPrincipal":
+		return current_principal()
+	var candidates: Array = []
+	for definition in definitions:
+		if (definition as ComponentDefinition).request:
+			candidates.append(definition)
+	var found: Array = selector.prefer_primary(selector.select(candidates, type, qualifiers))
+	if found.is_empty():
+		push_error("IOC: no request product for %s [%s]." % [_script_name(type), _describe_qualifiers(qualifiers)])
+		return null
+	if found.size() != 1:
+		_report_selection(type, qualifiers, found)
+		return null
+	var holder := _injecting
+	_injecting = null
+	var instance := _instance_of(found[0])
+	_injecting = holder
+	return instance
+
+
+func _request_admits(definition: ComponentDefinition) -> bool:
+	if not _request_open:
+		push_error("IOC: %s is request scoped and no request is open." % definition.label)
+		return false
+	if _injecting != null and not _may_hold_request(_injecting):
+		push_error("IOC: %s outlives the request and cannot hold %s. Ask Requests.resolve when it is needed." % [_injecting.label, definition.label])
+		return false
+	return true
+
+
+func _may_hold_request(definition: ComponentDefinition) -> bool:
+	return definition.request
 
 
 ## An app product outlives every run, so it may not hold a run product. A
@@ -2959,6 +3077,7 @@ func _scan(script: GDScript) -> void:
 	_reject_misplaced_gates(script)
 	var run := AnnotationUtils.has_annotation(script, RunScope)
 	var scene_scoped := AnnotationUtils.has_annotation(script, SceneScoped)
+	var request_scoped := AnnotationUtils.has_annotation(script, RequestScoped)
 	if _is_rest_controller(script) and AnnotationUtils.has_annotation(script, Configuration):
 		push_error("Web: %s is @RestController and @Configuration." % _script_name(script))
 		return
@@ -2971,6 +3090,8 @@ func _scan(script: GDScript) -> void:
 			push_error("IOC: %s is @RunScope on a configuration. Mark the factory method." % _script_name(script))
 		if scene_scoped:
 			push_error("IOC: %s is @SceneScoped on a configuration. Mark the factory method." % _script_name(script))
+		if request_scoped:
+			push_error("IOC: %s is @RequestScoped on a configuration. Mark the factory method." % _script_name(script))
 		if AnnotationUtils.has_annotation(script, Eager):
 			push_error("IOC: %s is @Eager on a configuration. Mark the factory method." % _script_name(script))
 		if AnnotationUtils.has_annotation(script, Lazy):
@@ -2984,6 +3105,9 @@ func _scan(script: GDScript) -> void:
 	if _is_product_script(script):
 		if _is_rest_controller(script) and not _rest_controller_admitted(script, run, scene_scoped):
 			return
+		if _is_rest_controller(script) and request_scoped:
+			push_error("Web: %s must stay app scoped." % _script_name(script))
+			return
 		if AnnotationUtils.has_annotation(script, Pooled):
 			if run:
 				push_error("IOC: %s is @RunScope and @Pooled. A product has one scope." % _script_name(script))
@@ -2991,19 +3115,25 @@ func _scan(script: GDScript) -> void:
 			if scene_scoped:
 				push_error("IOC: %s is @SceneScoped and @Pooled. A product has one scope." % _script_name(script))
 				return
+			if request_scoped:
+				push_error("IOC: %s is @RequestScoped and @Pooled. A product has one scope." % _script_name(script))
+				return
 			if AnnotationUtils.has_annotation(script, Eager) or AnnotationUtils.has_annotation(script, Lazy):
 				push_error("IOC: %s is @Pooled and cannot be @Eager or @Lazy." % _script_name(script))
 				return
 			_register_pooled(script)
 			return
-		if run and scene_scoped:
-			push_error("IOC: %s is @RunScope and @SceneScoped. A product has one scope." % _script_name(script))
+		if int(run) + int(scene_scoped) + int(request_scoped) > 1:
+			push_error("IOC: %s has more than one scope mark." % _script_name(script))
 			return
 		if run and AnnotationUtils.has_annotation(script, Aspect):
 			push_error("IOC: %s is @RunScope and @Aspect. Advice is app scoped." % _script_name(script))
 			return
 		if scene_scoped and AnnotationUtils.has_annotation(script, Aspect):
 			push_error("IOC: %s is @SceneScoped and @Aspect. Advice is app scoped." % _script_name(script))
+			return
+		if request_scoped and AnnotationUtils.has_annotation(script, Aspect):
+			push_error("IOC: %s is @RequestScoped and @Aspect. Advice is app scoped." % _script_name(script))
 			return
 		_register_class_product(script)
 		return
@@ -3015,6 +3145,8 @@ func _scan(script: GDScript) -> void:
 		push_error("IOC: %s is @RunScope without @Component." % _script_name(script))
 	if scene_scoped:
 		push_error("IOC: %s is @SceneScoped without @Component." % _script_name(script))
+	if request_scoped:
+		push_error("IOC: %s is @RequestScoped without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Eager):
 		push_error("IOC: %s is @Eager without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Lazy):
@@ -3516,14 +3648,18 @@ func _register_method(script: GDScript, factory: Object, method: StringName) -> 
 		return
 	var run := AnnotationUtils.has_annotation(script, RunScope, method)
 	var scene_scoped := AnnotationUtils.has_annotation(script, SceneScoped, method)
-	if run and scene_scoped:
-		push_error("IOC: %s.%s is @RunScope and @SceneScoped. A product has one scope." % [_script_name(script), method])
+	var request_scoped := AnnotationUtils.has_annotation(script, RequestScoped, method)
+	if int(run) + int(scene_scoped) + int(request_scoped) > 1:
+		push_error("IOC: %s.%s has more than one scope mark." % [_script_name(script), method])
 		return
 	if run and _applying_scene:
 		push_error("IOC: %s.%s is @RunScope and its configuration waits for a scene. A product has one scope." % [_script_name(script), method])
 		return
 	if scene_scoped and _applying_scene:
 		push_error("IOC: %s.%s is @SceneScoped and its configuration waits for a scene. A product has one scope." % [_script_name(script), method])
+		return
+	if request_scoped and _applying_scene:
+		push_error("IOC: %s.%s is @RequestScoped and its configuration waits for a scene. A product has one scope." % [_script_name(script), method])
 		return
 	var parameters := _parameters(script, method)
 	if parameters == null:
@@ -3542,9 +3678,13 @@ func _register_method(script: GDScript, factory: Object, method: StringName) -> 
 	var init_mode := _read_init_mode(script, method)
 	if init_mode == &"bad":
 		return
+	if request_scoped and init_mode == &"eager":
+		push_error("IOC: %s.%s is @RequestScoped and @Eager. Resolve it during a request." % [_script_name(script), method])
+		return
 	_add_definition(return_script, _qualifiers(script, "func", method, &""), "%s.%s" % [_script_name(script), method], script, factory, method, parameters, fields)
 	_newest_definition().run = run
 	_newest_definition().scene = scene_scoped
+	_newest_definition().request = request_scoped
 	_newest_definition().init_mode = init_mode
 	_newest_definition().primary = AnnotationUtils.has_annotation(script, Primary, method)
 
@@ -3553,14 +3693,18 @@ func _register_class_product(script: GDScript) -> void:
 	var decision := _gate(script, "script")
 	var run := AnnotationUtils.has_annotation(script, RunScope)
 	var scene_scoped := AnnotationUtils.has_annotation(script, SceneScoped)
-	if run and scene_scoped:
-		push_error("IOC: %s is @RunScope and @SceneScoped. A product has one scope." % _script_name(script))
+	var request_scoped := AnnotationUtils.has_annotation(script, RequestScoped)
+	if int(run) + int(scene_scoped) + int(request_scoped) > 1:
+		push_error("IOC: %s has more than one scope mark." % _script_name(script))
 		return
 	if run and decision == "scene":
 		push_error("IOC: %s is @RunScope and waits for a scene. A product has one scope." % _script_name(script))
 		return
 	if scene_scoped and decision == "scene":
 		push_error("IOC: %s is @SceneScoped and waits for a scene. A product has one scope." % _script_name(script))
+		return
+	if request_scoped and decision == "scene":
+		push_error("IOC: %s is @RequestScoped and waits for a scene. A product has one scope." % _script_name(script))
 		return
 	if _postpone(decision, {"kind": "class", "script": script}):
 		return
@@ -3593,9 +3737,13 @@ func _register_class_product(script: GDScript) -> void:
 		return
 	if _is_rest_controller(script) and init_mode == &"":
 		init_mode = &"eager"
+	if request_scoped and init_mode == &"eager":
+		push_error("IOC: %s is @RequestScoped and @Eager. Resolve it during a request." % _script_name(script))
+		return
 	_add_definition(script, _qualifiers(script, "script", &"", &""), _script_name(script), script, null, &"", parameters, fields)
 	_newest_definition().run = run
 	_newest_definition().scene = scene_scoped
+	_newest_definition().request = request_scoped
 	_newest_definition().init_mode = init_mode
 	_newest_definition().primary = AnnotationUtils.has_annotation(script, Primary)
 	if packed is PackedScene:
