@@ -17,7 +17,8 @@ func before_each() -> void:
 		if err.handled:
 			continue
 		var text := "%s %s" % [err.code, err.rationale]
-		if text.find("SceneScoped") != -1 or text.find("SceneScope") != -1:
+		# Dual-scope reject text is "more than one scope mark" (no SceneScoped token).
+		if text.find("SceneScoped") != -1 or text.find("SceneScope") != -1 or text.find("scope mark") != -1:
 			scan_errors.append(text)
 		err.handled = true
 
@@ -82,7 +83,7 @@ func test_bad_marks_are_rejected() -> void:
 	assert_true(_has("ScopeBadPlain is @SceneScoped without @Component."), "the mark needs a product")
 	assert_true(_has("@SceneScoped on ScopeBadMember belongs on a class or a factory method."), "a field is refused")
 	assert_true(_has("ScopeBadMember.ping is @SceneScoped and is not a factory method."), "a plain method is refused")
-	assert_true(_has("ScopeBadBoth is @RunScope and @SceneScoped."), "two scopes are refused")
+	assert_true(_has("ScopeBadBoth has more than one scope mark."), "two scopes are refused")
 
 
 func _open(path: String) -> Node:
