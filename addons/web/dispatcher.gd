@@ -6,6 +6,8 @@ var registry: MappingRegistry
 var error_detail: bool = false
 var cors_enabled: bool = false
 var codec: WebJsonCodec
+var filters: Array = []
+var fault_handlers: Array = []
 
 
 func _init(mapping_registry: MappingRegistry = null) -> void:
@@ -20,6 +22,15 @@ func handle(request: WebRequest) -> WebResponse:
 	return exchange.response
 
 
+func set_filters(items: Array) -> void:
+	filters = items.duplicate()
+	filters.sort_custom(func(a, b): return int(a.order) < int(b.order))
+
+
+func add_fault_handler(instance: Object, method_name: StringName) -> void:
+	fault_handlers.append({"instance": instance, "method": method_name})
+
+
 func dispatch(exchange: WebExchange) -> void:
 	if exchange == null or exchange.request == null:
 		return
@@ -31,6 +42,10 @@ func dispatch(exchange: WebExchange) -> void:
 		_fail(exchange, 400, "Bad path.")
 		return
 	request.path = path
+	if not _run_filters(exchange):
+		return
+	if exchange.aborted:
+		return
 	if request.method == "OPTIONS" and _preflight(exchange):
 		return
 	var matched := registry.match_path(request.method, path)
@@ -69,6 +84,18 @@ func dispatch(exchange: WebExchange) -> void:
 		return
 	_write(exchange, row, result)
 	_apply_cors(exchange, row)
+
+
+func _run_filters(exchange: WebExchange) -> bool:
+	for item in filters:
+		var filter := item as WebFilter
+		if filter == null:
+			continue
+		if not filter.filter(exchange):
+			return false
+		if exchange.aborted:
+			return false
+	return true
 
 
 func _preflight(exchange: WebExchange) -> bool:
@@ -256,6 +283,9 @@ func _write(exchange: WebExchange, row: Dictionary, result: Variant) -> void:
 	if result is ResponseEntity:
 		_write_entity(exchange, result as ResponseEntity)
 		return
+	if result is WebFault:
+		_write_fault(exchange, result as WebFault)
+		return
 	if result == null:
 		if bool(row.get("return_void", false)):
 			exchange.response.empty(204 if status == 200 else status)
@@ -287,6 +317,37 @@ func _write(exchange: WebExchange, row: Dictionary, result: Variant) -> void:
 		return
 	push_error("Web: %s.%s returned an unsupported value." % [row.get("label", "?"), row.get("method", "?")])
 	_fail(exchange, 500, "Handler returned an unsupported value." if error_detail else "Internal error.")
+
+
+func _write_fault(exchange: WebExchange, fault: WebFault) -> void:
+	if fault.path.is_empty() and exchange.request != null:
+		fault.path = exchange.request.path
+	exchange.set_attribute("fault", fault)
+	for item in fault_handlers:
+		var record: Dictionary = item
+		var instance: Object = record.get("instance")
+		var method := StringName(String(record.get("method", "")))
+		if instance == null or not is_instance_valid(instance) or method == StringName():
+			continue
+		var mapped: Variant = instance.call(method, fault)
+		if mapped == null:
+			continue
+		if mapped is ResponseEntity:
+			_write_entity(exchange, mapped as ResponseEntity)
+			return
+		if mapped is WebResponse:
+			var given := mapped as WebResponse
+			exchange.response.status = given.status
+			exchange.response.headers = given.headers
+			exchange.response.body = given.body
+			return
+		if mapped is Dictionary or mapped is Array:
+			exchange.response.json(mapped, fault.status)
+			return
+		if mapped is WebFault:
+			fault = mapped as WebFault
+			break
+	exchange.response.json(fault.to_body(), fault.status)
 
 
 func _write_entity(exchange: WebExchange, entity: ResponseEntity) -> void:
@@ -382,10 +443,9 @@ func _write_cors(exchange: WebExchange, cors: Dictionary, preflight: bool) -> vo
 
 func _fail(exchange: WebExchange, status: int, message: String, violations: Array = []) -> void:
 	var path := exchange.request.path if exchange.request != null else ""
-	var body := JsonSupport.error_body(status, JsonSupport.reason(status), message, path)
-	if not violations.is_empty():
-		body["violations"] = violations
-	exchange.response.json(body, status)
+	var fault := WebFault.new(status, JsonSupport.reason(status), message, path)
+	fault.violations = violations
+	_write_fault(exchange, fault)
 
 
 func _suspended(value: Variant) -> bool:

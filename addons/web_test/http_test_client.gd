@@ -4,12 +4,14 @@ extends RefCounted
 ## In-process client. It calls Dispatcher and never opens a port.
 var dispatcher: Dispatcher
 var adapter: Object
+var principal: WebPrincipal
 var _method: String = "GET"
 var _path: String = "/"
 var _query: Dictionary = {}
 var _headers: Dictionary = {}
 var _body: PackedByteArray = PackedByteArray()
 var _content_type: String = ""
+var _remote_address: String = "127.0.0.1"
 var _result: HttpTestResult
 
 
@@ -71,6 +73,11 @@ func body(value: Variant) -> HttpTestClient:
 	return self
 
 
+func remote_address(address: String) -> HttpTestClient:
+	_remote_address = address
+	return self
+
+
 func exchange() -> HttpTestResult:
 	_send()
 	return _result
@@ -99,6 +106,7 @@ func _start(method: String, path: String) -> HttpTestClient:
 	_headers = {}
 	_body = PackedByteArray()
 	_content_type = ""
+	_remote_address = "127.0.0.1"
 	_result = null
 	return self
 
@@ -113,10 +121,15 @@ func _send() -> void:
 	request.headers = _headers.duplicate()
 	request.body = _body
 	request.content_type = _content_type
-	var response := WebResponse.new()
+	request.remote_address = _remote_address
+	var exchange := WebExchange.new()
+	exchange.request = request
+	if principal != null:
+		exchange.set_attribute("principal", principal)
 	if dispatcher == null:
-		response.status = 500
-		response.text("Web: HttpTestClient has no dispatcher.", 500)
+		exchange.response.status = 500
+		exchange.response.text("Web: HttpTestClient has no dispatcher.", 500)
 	else:
-		response = dispatcher.handle(request)
-	_result = HttpTestResult.new(response, adapter)
+		dispatcher.dispatch(exchange)
+	_result = HttpTestResult.new(exchange.response, adapter)
+	_result.exchange = exchange

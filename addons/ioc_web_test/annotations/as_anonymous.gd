@@ -1,4 +1,4 @@
 class_name AsAnonymous
 extends GDScriptAnnotation
 
-## No request principal. Rejected until filters exist.
+## Clears the request principal for this test method or class.

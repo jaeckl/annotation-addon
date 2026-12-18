@@ -1,6 +1,7 @@
 class_name AsUser
 extends GDScriptAnnotation
 
-## Request principal. Rejected until filters exist.
+## Sets WebPrincipal on each request from this test method or class.
 var name: String = ""
 var roles: Array = []
+

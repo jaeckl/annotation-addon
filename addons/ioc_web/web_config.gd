@@ -18,11 +18,23 @@ func web_json_codec() -> WebJsonCodec:
 
 
 @Component
-func request_dispatcher(registry: MappingRegistry, properties: WebProperties, codec: WebJsonCodec) -> Dispatcher:
+func request_id_filter() -> RequestIdFilter:
+	return RequestIdFilter.new()
+
+
+@ConditionalOnProperty(key="server/localhost_only", having_value="true")
+@Component
+func localhost_only_filter() -> LocalhostOnlyFilter:
+	return LocalhostOnlyFilter.new()
+
+
+@Component
+func request_dispatcher(registry: MappingRegistry, properties: WebProperties, codec: WebJsonCodec, filters: Array[WebFilter]) -> Dispatcher:
 	var dispatcher := Dispatcher.new(registry)
 	dispatcher.error_detail = properties.error_detail
 	dispatcher.cors_enabled = properties.cors_enabled
 	dispatcher.codec = codec
+	dispatcher.set_filters(filters)
 	return dispatcher
 
 

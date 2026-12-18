@@ -4,6 +4,7 @@ extends RefCounted
 ## Holds one response and asserts status and JSON fields.
 var response: WebResponse
 var adapter: Object
+var exchange: WebExchange
 
 
 func _init(web_response: WebResponse = null, runner: Object = null) -> void:
