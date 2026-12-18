@@ -318,6 +318,9 @@ func _finish_discover(scripts: Array, build: bool) -> void:
 	_bind_scanned_properties()
 	_apply_deferred()
 	_resolve_hooks()
+	# Configuration hosts are built during scan, before hooks exist. Run
+	# before_ready on each factory so hooks (e.g. MapHook @Converts) see them.
+	_hook_configuration_factories()
 	if build:
 		build_eager()
 
@@ -4135,6 +4138,13 @@ func _resolve_hooks() -> void:
 		var instance := _instance_of(definition)
 		if instance is ContainerHook:
 			_hooks.append(instance)
+
+
+func _hook_configuration_factories() -> void:
+	for script in _factories.keys():
+		var factory: Object = _factories[script]
+		if factory != null:
+			_hook_before_ready(factory)
 
 
 func _hook_before_ready(instance: Object) -> void:
