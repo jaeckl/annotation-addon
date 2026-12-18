@@ -20,13 +20,7 @@ func start(test: Object, runner: TestRunnerAdapter) -> void:
 	if script == null:
 		_fail("Web: test script is missing.")
 		return
-	if AnnotationUtils.has_annotation(script, AsUser) or AnnotationUtils.has_annotation(script, AsAnonymous):
-		_fail("Web: @AsUser and @AsAnonymous need filters, which are not in this phase.")
-		return
 	var method := adapter.current_method() if adapter != null else ""
-	if not method.is_empty() and (AnnotationUtils.has_annotation(script, AsUser, method) or AnnotationUtils.has_annotation(script, AsAnonymous, method)):
-		_fail("Web: @AsUser and @AsAnonymous need filters, which are not in this phase.")
-		return
 	var slice := AnnotationUtils.has_annotation(script, WebSliceTest)
 	var integration := AnnotationUtils.has_annotation(script, WebIntegrationTest)
 	if slice and integration:
@@ -49,8 +43,10 @@ func start(test: Object, runner: TestRunnerAdapter) -> void:
 		if client != null:
 			client.reset()
 		_fill_test(script)
+		_apply_principal(script, method)
 		return
 	_open(script, slice)
+	_apply_principal(script, method)
 
 
 func stop(test: Object) -> void:
@@ -112,6 +108,28 @@ func _open(script: GDScript, slice: bool) -> void:
 	_fill_test(script)
 	if not _per_method:
 		_cached[script.resource_path] = {"container": container, "client": client}
+
+
+func _apply_principal(script: GDScript, method: String) -> void:
+	if client == null:
+		return
+	client.principal = null
+	var method_name := StringName(method)
+	if not method.is_empty() and AnnotationUtils.has_annotation(script, AsAnonymous, method_name):
+		return
+	if not method.is_empty() and AnnotationUtils.has_annotation(script, AsUser, method_name):
+		var method_mark: Variant = AnnotationUtils.get_annotation_initialized(script, AsUser, method_name)
+		if method_mark is AsUser:
+			var method_user := method_mark as AsUser
+			client.principal = WebPrincipal.new(method_user.name, method_user.roles)
+		return
+	if AnnotationUtils.has_annotation(script, AsAnonymous):
+		return
+	if AnnotationUtils.has_annotation(script, AsUser):
+		var class_mark: Variant = AnnotationUtils.get_annotation_initialized(script, AsUser)
+		if class_mark is AsUser:
+			var class_user := class_mark as AsUser
+			client.principal = WebPrincipal.new(class_user.name, class_user.roles)
 
 
 func _close() -> void:

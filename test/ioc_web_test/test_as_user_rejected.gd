@@ -1,27 +1,35 @@
-@WebSliceTest(controllers=[WebPlayerApi])
-@AsUser(name="bea")
+@WebSliceTest(controllers=[FaultApi])
+@AsUser(name="bea", roles=["admin"])
 extends GutTest
 
-## Startup rejection happens in before_each on WebTest, before GUT tracks
-## errors. This script calls the runner inside the test method.
+## Kept for coverage of the explicit runner path with @AsUser.
 
 
-class QuietAdapter extends TestRunnerAdapter:
-	var tree: SceneTree
-	var failed: String = ""
-
-	func scene_tree() -> SceneTree:
-		return tree
-
-	func fail(message: String) -> void:
-		failed = message
+var web: WebTestRunner
+@Inject var http: HttpTestClient
 
 
-func test_as_user_is_rejected_until_filters_exist() -> void:
-	var adapter := QuietAdapter.new()
-	adapter.tree = get_tree()
-	var runner := WebTestRunner.new()
-	runner.start(self, adapter)
-	assert_push_error("Web: @AsUser and @AsAnonymous need filters")
-	assert_true(adapter.failed.find("@AsUser") != -1, adapter.failed)
-	runner.stop(self)
+func before_each() -> void:
+	ProjectSettings.set_setting("web/test_fixtures", "true")
+	web = WebTestRunner.new()
+	web.start(self, GutTestAdapter.new(self))
+	for err in get_errors():
+		var text := "%s %s" % [err.code, err.rationale]
+		if text.find("Web:") == -1:
+			err.handled = true
+
+
+func after_each() -> void:
+	if web != null:
+		web.stop(self)
+	web = null
+	ProjectSettings.set_setting("web/test_fixtures", null)
+	await get_tree().process_frame
+
+
+func test_as_user_fills_the_client_principal() -> void:
+	assert_not_null(http)
+	assert_not_null(http.principal)
+	assert_eq(http.principal.name, "bea")
+	http.get_request("/fault/who").expect_status(200).expect_json("name", "bea")
+	assert_eq(http.exchange().response.status, 200)
