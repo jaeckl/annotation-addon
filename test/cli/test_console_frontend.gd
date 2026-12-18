@@ -61,8 +61,17 @@ func test_output_sink_receives_messages() -> void:
 	var context := CliContext.new()
 	var result := registry.invoke_with(frontend, context, FieldMapper.new())
 	assert_eq(result.code, 0)
+	assert_eq(greet_host.last_times, 1)
 	assert_gt(captured.size(), 0)
 	assert_true(String(captured[0]).find("hello Bea") != -1)
+
+
+func test_optional_option_uses_gdscript_default() -> void:
+	var context := CliContext.new()
+	var result := registry.invoke_line("greet hello Bea", context, FieldMapper.new())
+	assert_eq(result.code, 0)
+	assert_eq(greet_host.last_name, "Bea")
+	assert_eq(greet_host.last_times, 1)
 
 
 func test_unclosed_quote_does_not_invoke() -> void:

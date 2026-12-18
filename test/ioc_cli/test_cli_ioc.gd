@@ -99,10 +99,9 @@ func test_console_run_line_gated_and_no_quit() -> void:
 	box = IOCContainer.new()
 	box.setup(get_tree())
 	box.discover()
+	# Rediscover re-emits fixture Cli: errors (Lazy/Await/Mix/Node/Unmarked).
 	for err in get_errors():
-		var text := "%s %s" % [err.code, err.rationale]
-		if text.find("Cli:") == -1:
-			err.handled = true
+		err.handled = true
 	app = box.resolve(CliApplication) as CliApplication
 	host = box.resolve(SaveCommands) as SaveCommands
 	var props := box.resolve(CliProperties) as CliProperties

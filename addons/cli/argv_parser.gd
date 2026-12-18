@@ -246,13 +246,17 @@ func _bind_tokens(plan: BindPlan, tokens: PackedStringArray) -> Dictionary:
 			continue
 		if values.has(key):
 			continue
-		if min_count > 0 or bool(slot.get("required", false)):
+		# Presence uses @Option.required (and shaped required). Arity "1" alone
+		# does not force the flag to appear when required=false and a default exists.
+		if bool(slot.get("required", false)):
 			return {"ok": false, "message": "Cli: missing option %s." % shown}
 		var fallback := String(slot.get("default", ""))
 		if not fallback.is_empty():
 			values[key] = fallback
 		elif bool(slot.get("flag", false)):
 			values[key] = "false"
+		elif min_count > 0:
+			return {"ok": false, "message": "Cli: missing option %s." % shown}
 	return {"ok": true, "values": values}
 
 
