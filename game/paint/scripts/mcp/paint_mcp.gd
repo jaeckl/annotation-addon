@@ -76,3 +76,43 @@ func save_png(path: String = "user://paint_export.png") -> Dictionary:
 @McpTool(name="canvas_png", description="Merged visible layers as one PNG (base64)")
 func canvas_png() -> Dictionary:
 	return ops.canvas_png() if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="set_grid", description="Show or hide the pixel grid overlay")
+func set_grid(visible: bool) -> Dictionary:
+	return ops.set_grid(visible) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="set_snap", description="Enable stroke snap; optional cell size 1/2/4/8")
+func set_snap(enabled: bool, cell: int = -1) -> Dictionary:
+	return ops.set_snap(enabled, cell) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="set_zoom", description="Nearest-neighbor integer zoom: 1, 2, 4, or 8")
+func set_zoom(level: int) -> Dictionary:
+	return ops.set_zoom(level) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="set_onion", description="Toggle onion underlay visibility/opacity")
+func set_onion(visible: bool = true, opacity: float = -1.0) -> Dictionary:
+	return ops.set_onion(visible, opacity) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="load_onion_png", description="Load a PNG as onion/reference underlay")
+func load_onion_png(path: String) -> Dictionary:
+	return ops.load_onion_png(path) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="onion_from_layer", description="Use a layer (or active) as onion reference")
+func onion_from_layer(layer_id: String = "") -> Dictionary:
+	return ops.onion_from_layer(layer_id) if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="clear_onion", description="Clear onion reference underlay")
+func clear_onion() -> Dictionary:
+	return ops.clear_onion() if ops else {"ok": false, "error": "no ops"}
+
+
+@McpTool(name="set_palette_lock", description="Lock Color1/2 + fill to fixed palette")
+func set_palette_lock(on: bool) -> Dictionary:
+	return ops.set_palette_lock(on) if ops else {"ok": false, "error": "no ops"}

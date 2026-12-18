@@ -127,3 +127,57 @@ func canvas_png_raw() -> PackedByteArray:
 	if ops == null:
 		return PackedByteArray()
 	return ops.canvas_png_bytes()
+
+
+@PostMapping("/grid")
+func set_grid(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.set_grid(bool(body.get("visible", true)))
+
+
+@PostMapping("/snap")
+func set_snap(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.set_snap(bool(body.get("enabled", true)), int(body.get("cell", -1)))
+
+
+@PostMapping("/zoom")
+func set_zoom(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.set_zoom(int(body.get("level", 1)))
+
+
+@PostMapping("/onion")
+func set_onion(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.set_onion(bool(body.get("visible", true)), float(body.get("opacity", -1.0)))
+
+
+@PostMapping("/onion/load")
+func load_onion_png(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.load_onion_png(String(body.get("path", "")))
+
+
+@PostMapping("/onion/from-layer")
+func onion_from_layer(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.onion_from_layer(String(body.get("layer_id", "")))
+
+
+@PostMapping("/onion/clear")
+func clear_onion() -> Dictionary:
+	return ops.clear_onion() if ops else {"ok": false, "error": "no ops"}
+
+
+@PostMapping("/palette-lock")
+func set_palette_lock(@RequestBody body: Dictionary) -> Dictionary:
+	if ops == null:
+		return {"ok": false, "error": "no ops"}
+	return ops.set_palette_lock(bool(body.get("on", true)))
