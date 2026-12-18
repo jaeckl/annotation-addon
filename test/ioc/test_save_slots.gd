@@ -69,6 +69,7 @@ func test_load_rejects_a_bad_slot_without_ending_the_run() -> void:
 	file.store_string("not-a-zip")
 	file.close()
 	assert_false(slots.load("bad"), "bad slot refused")
+	assert_push_error("Serialize: zip could not be read.")
 	assert_push_error("Save:")
 	assert_true(runs.is_open(), "the run stayed open")
 	assert_eq((box.resolve(KeptStash) as KeptStash).coins, 9, "state untouched")
@@ -88,6 +89,7 @@ func test_an_unreadable_persist_entry_keeps_the_run() -> void:
 	bundle.finish()
 	assert_false(slots.load("broken"), "unreadable entry refused")
 	assert_push_error("Serialize:")
+	assert_push_error("Save: slot broken could not be read.")
 	assert_true(runs.is_open(), "the run stayed open")
 	assert_eq((box.resolve(KeptStash) as KeptStash).coins, 4, "state untouched")
 
@@ -104,10 +106,8 @@ func test_a_bad_slot_name_is_rejected() -> void:
 
 func test_two_products_of_the_same_class_fail_write() -> void:
 	assert_true(runs.start(), "run opens")
-	var alpha_q := Qualifier.new()
-	alpha_q.value = "alpha"
-	var beta_q := Qualifier.new()
-	beta_q.value = "beta"
+	var alpha_q := _qualifier("alpha")
+	var beta_q := _qualifier("beta")
 	assert_not_null(box.resolve(KeptTwin, [alpha_q]), "alpha built")
 	assert_not_null(box.resolve(KeptTwin, [beta_q]), "beta built")
 	assert_false(slots.write("twins"), "duplicate class fails")
@@ -179,7 +179,8 @@ func test_pooled_bodies_are_released_and_borrowed_on_load() -> void:
 
 
 func test_pooled_bodies_fall_back_to_the_current_scene() -> void:
-	var room := _open(ROOM)
+	# SceneTree.set_current_scene requires the node parent to be the tree root.
+	var room := _open_under_root(ROOM)
 	var previous := get_tree().current_scene
 	get_tree().current_scene = room
 	slots.body_parent = null
@@ -206,6 +207,15 @@ func _open(path: String) -> Node:
 	var packed := load(path) as PackedScene
 	var room := packed.instantiate() as Node
 	add_child(room)
+	_handle_discover_noise()
+	return room
+
+
+func _open_under_root(path: String) -> Node:
+	var packed := load(path) as PackedScene
+	var room := packed.instantiate() as Node
+	get_tree().root.add_child(room)
+	_handle_discover_noise()
 	return room
 
 
@@ -213,6 +223,9 @@ func _free_rooms() -> void:
 	for child in get_children():
 		if child is Node and String((child as Node).scene_file_path) != "":
 			(child as Node).free()
+	for child in get_tree().root.get_children():
+		if child.name == "AsyncRoom":
+			child.free()
 
 
 func _wipe_root(path: String) -> void:
@@ -229,6 +242,14 @@ func _wipe_root(path: String) -> void:
 		name = dir.get_next()
 	dir.list_dir_end()
 	DirAccess.remove_absolute(path)
+
+
+func _qualifier(text: String) -> Qualifier:
+	# Qualifier extends abstract GDScriptAnnotation; instantiate via AnnotationUtils.
+	return AnnotationUtils.instantiate_annotation({
+		"name": "Qualifier",
+		"values": {"value": text},
+	}) as Qualifier
 
 
 func _handle_discover_noise() -> void:
