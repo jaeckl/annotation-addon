@@ -74,3 +74,4 @@ func test_session_lists_and_calls_registered_tools() -> void:
 func test_application_absent_when_disabled() -> void:
 	var app := box.resolve(McpApplication) as McpApplication
 	assert_null(app)
+	assert_push_error("IOC: no component for McpApplication")
