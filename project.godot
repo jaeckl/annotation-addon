@@ -21,7 +21,7 @@ channels=6
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/annotation_reflect/plugin.cfg", "res://addons/cli/plugin.cfg", "res://addons/format/plugin.cfg", "res://addons/gut/plugin.cfg", "res://addons/ioc_cli/plugin.cfg", "res://addons/ioc_map/plugin.cfg", "res://addons/map/plugin.cfg", "res://addons/prepare/plugin.cfg", "res://addons/ui/plugin.cfg", "res://addons/validation/plugin.cfg")
+enabled=PackedStringArray("res://addons/annotation_reflect/plugin.cfg", "res://addons/cli/plugin.cfg", "res://addons/cli_test/plugin.cfg", "res://addons/format/plugin.cfg", "res://addons/gut/plugin.cfg", "res://addons/ioc_cli/plugin.cfg", "res://addons/ioc_map/plugin.cfg", "res://addons/map/plugin.cfg", "res://addons/prepare/plugin.cfg", "res://addons/ui/plugin.cfg", "res://addons/validation/plugin.cfg")
 
 [input]
 
