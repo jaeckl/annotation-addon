@@ -6,6 +6,8 @@ var registry: CommandRegistry
 var mapper: FieldMapper = null
 var adapter: Object = null
 var _tokens: PackedStringArray = PackedStringArray()
+var _line: String = ""
+var _use_line: bool = false
 var _result: CliTestResult = null
 
 
@@ -17,15 +19,18 @@ func _init(command_registry: CommandRegistry = null, field_mapper: FieldMapper =
 
 func args(tokens: PackedStringArray) -> CliTestClient:
 	_tokens = tokens.duplicate()
+	_line = ""
+	_use_line = false
 	_result = null
 	return self
 
 
 func run_line(line: String) -> CliTestClient:
-	var parts := PackedStringArray()
-	for piece in line.strip_edges().split(" ", false):
-		parts.append(String(piece))
-	return args(parts)
+	_tokens = PackedStringArray()
+	_line = line
+	_use_line = true
+	_result = null
+	return self
 
 
 func exchange() -> CliTestResult:
@@ -52,6 +57,8 @@ func expect_message_contains(fragment: String) -> CliTestClient:
 func reset() -> void:
 	_result = null
 	_tokens = PackedStringArray()
+	_line = ""
+	_use_line = false
 
 
 func _send() -> void:
@@ -60,6 +67,9 @@ func _send() -> void:
 	var context := CliContext.new()
 	context.allow_quit = false
 	context.help_enabled = true
-	var parser := ArgvParser.new()
-	var outcome := parser.parse_and_run(registry, _tokens, context, mapper)
+	var outcome: CliResult
+	if _use_line:
+		outcome = registry.invoke_line(_line, context, mapper)
+	else:
+		outcome = registry.invoke(_tokens, context, mapper)
 	_result = CliTestResult.new(outcome, context, adapter)
