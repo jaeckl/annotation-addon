@@ -49,6 +49,31 @@ func save_png(path: String) -> Error:
 	return img.save_png(path)
 
 
+## Merged composite PNG bytes (visible layers over canvas_bg). One render path.
+func export_png_bytes() -> PackedByteArray:
+	var img := get_composited()
+	if img == null:
+		return PackedByteArray()
+	return img.save_png_to_buffer()
+
+
+## JSON-friendly export: { ok, width, height, mime, png_base64 }.
+func export_png() -> Dictionary:
+	var img := get_composited()
+	if img == null:
+		return {"ok": false, "error": "no image"}
+	var bytes := img.save_png_to_buffer()
+	if bytes.is_empty():
+		return {"ok": false, "error": "encode failed"}
+	return {
+		"ok": true,
+		"width": img.get_width(),
+		"height": img.get_height(),
+		"mime": "image/png",
+		"png_base64": Marshalls.raw_to_base64(bytes),
+	}
+
+
 func recomposite() -> void:
 	_ensure_buffers()
 	if document == null or _flat == null:

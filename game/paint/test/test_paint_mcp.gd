@@ -1,47 +1,12 @@
 extends GutTest
 
 
-func _wired_host() -> PaintMcp:
-	var doc := PaintDocument.new()
-	doc.new_document(64, 48)
-	var colors := PaintColorState.new()
-	var tools := PaintToolState.new()
-	tools.brush_size = 3
-	var brushes := PaintBrushCatalog.new()
-	brushes.boot()
-	var undo := PaintUndoStack.new()
-	undo.document = doc
-	var strokes := PaintStrokeEngine.new()
-	strokes.document = doc
-	strokes.colors = colors
-	strokes.tools = tools
-	strokes.brushes = brushes
-	strokes.undo = undo
-	var shapes := PaintShapeEditor.new()
-	shapes.document = doc
-	shapes.colors = colors
-	shapes.tools = tools
-	shapes.undo = undo
-	var comp := PaintCompositor.new()
-	comp.document = doc
-	comp.recomposite()
-	var host := PaintMcp.new()
-	host.document = doc
-	host.colors = colors
-	host.tools = tools
-	host.brushes = brushes
-	host.strokes = strokes
-	host.shapes = shapes
-	host.undo = undo
-	host.compositor = comp
-	return host
-
-
 func test_paint_mcp_registers_tools() -> void:
 	var registry := McpRegistry.new()
-	var host := _wired_host()
+	var host := PaintMcp.new()
+	host.ops = PaintOpsTestHelper.make_ops()
 	var count := McpCompiler.new().register_host(registry, PaintMcp, host)
-	assert_gte(count, 8)
+	assert_gte(count, 9)
 	var names: Array = []
 	for item in registry.tool_descriptors():
 		names.append(String(item.get("name", "")))
@@ -49,10 +14,12 @@ func test_paint_mcp_registers_tools() -> void:
 	assert_true(names.has("stamp_brush"))
 	assert_true(names.has("add_shape"))
 	assert_true(names.has("undo"))
+	assert_true(names.has("canvas_png"))
 
 
 func test_paint_mcp_client_ops() -> void:
-	var host := _wired_host()
+	var host := PaintMcp.new()
+	host.ops = PaintOpsTestHelper.make_ops()
 	var registry := McpRegistry.new()
 	McpCompiler.new().register_host(registry, PaintMcp, host)
 	var client := McpTestClient.new(McpSession.new(registry), self)
@@ -61,7 +28,7 @@ func test_paint_mcp_client_ops() -> void:
 	var server_info: Dictionary = info_body.get("serverInfo", {})
 	assert_eq(String(server_info.get("name", "")), "godot-paint")
 	client.list_tools().expect_ok()
-	assert_gte(client.tools().size(), 8)
+	assert_gte(client.tools().size(), 9)
 	client.call_tool("set_color", {"which": "color1", "r": 1.0, "g": 0.0, "b": 0.0, "a": 1.0}).expect_tool_ok()
 	client.call_tool("new_layer", {"name": "Agent"}).expect_tool_ok()
 	client.call_tool("stamp_brush", {"x": 10, "y": 10}).expect_tool_ok()
@@ -72,3 +39,30 @@ func test_paint_mcp_client_ops() -> void:
 	var parsed: Variant = JSON.parse_string(client.content_text())
 	assert_typeof(parsed, TYPE_DICTIONARY)
 	assert_eq(int(parsed.get("width", 0)), 64)
+
+
+func test_paint_mcp_canvas_png_merged() -> void:
+	var host := PaintMcp.new()
+	host.ops = PaintOpsTestHelper.make_ops(32, 24)
+	host.ops.colors.color1 = Color.RED
+	host.ops.stamp_brush(8, 8)
+	var registry := McpRegistry.new()
+	McpCompiler.new().register_host(registry, PaintMcp, host)
+	var client := McpTestClient.new(McpSession.new(registry), self)
+	client.initialize()
+	client.call_tool("canvas_png", {}).expect_tool_ok()
+	var parsed: Variant = JSON.parse_string(client.content_text())
+	assert_typeof(parsed, TYPE_DICTIONARY)
+	assert_true(bool(parsed.get("ok", false)))
+	assert_eq(int(parsed.get("width", 0)), 32)
+	assert_eq(int(parsed.get("height", 0)), 24)
+	assert_eq(String(parsed.get("mime", "")), "image/png")
+	var b64 := String(parsed.get("png_base64", ""))
+	assert_gt(b64.length(), 32)
+	var bytes := Marshalls.base64_to_raw(b64)
+	assert_gt(bytes.size(), 8)
+	# PNG signature
+	assert_eq(bytes[0], 0x89)
+	assert_eq(bytes[1], 0x50)
+	assert_eq(bytes[2], 0x4E)
+	assert_eq(bytes[3], 0x47)
