@@ -76,6 +76,7 @@ func compile(script: GDScript, instance: Object) -> Array:
 				"return_class": String(info.get("return_class", "")),
 				"return_void": _returns_void(script, method_name),
 				"has_body": bool(plan.get("has_body", false)),
+				"cors": _cors(script, method_name, label),
 			})
 	return rows
 
@@ -209,10 +210,27 @@ func _bind_one(script: GDScript, method_name: StringName, parameter: ParameterIn
 			header_name = pname
 		return {"source": "header", "name": header_name.to_lower(), "type": type_code, "type_class": type_class, "required": header.required, "default": header.default_value}
 	if body_mark is RequestBody:
-		if type_code != TYPE_DICTIONARY and type_code != TYPE_ARRAY:
-			push_error("Web: %s.%s @RequestBody must be Dictionary or Array in phase 1." % [label, method_name])
+		if type_code == TYPE_DICTIONARY or type_code == TYPE_ARRAY:
+			return {"source": "body", "name": pname, "type": type_code, "type_class": type_class, "required": (body_mark as RequestBody).required, "default": ""}
+		if type_class.is_empty():
+			push_error("Web: %s.%s @RequestBody needs Dictionary, Array, or a class." % [label, method_name])
 			return {}
-		return {"source": "body", "name": pname, "type": type_code, "type_class": type_class, "required": (body_mark as RequestBody).required, "default": ""}
+		if _global("Mapper") == null:
+			push_error("Web: %s.%s @RequestBody %s needs serialize." % [label, method_name, type_class])
+			return {}
+		var body_script := _global(type_class)
+		if body_script == null:
+			push_error("Web: %s.%s @RequestBody %s is not a global class." % [label, method_name, type_class])
+			return {}
+		return {
+			"source": "body",
+			"name": pname,
+			"type": type_code,
+			"type_class": type_class,
+			"body_script": body_script,
+			"required": (body_mark as RequestBody).required,
+			"default": "",
+		}
 	if type_class == "WebExchange" or type_class == "WebRequest":
 		return {"source": "exchange" if type_class == "WebExchange" else "request", "name": pname, "type": type_code, "type_class": type_class, "required": false, "default": ""}
 	push_error("Web: %s.%s parameter %s has no bind mark." % [label, method_name, pname])
@@ -270,10 +288,44 @@ func _check_cors(script: GDScript, label: String) -> void:
 		_cors_ok(mark as CrossOrigin, label)
 
 
-func _cors_ok(mark: CrossOrigin, label: String) -> void:
+func _cors(script: GDScript, method_name: StringName, label: String) -> Dictionary:
+	var method_mark: Variant = AnnotationUtils.get_annotation_initialized(script, CrossOrigin, method_name)
+	var class_mark: Variant = AnnotationUtils.get_annotation_initialized(script, CrossOrigin)
+	var mark: CrossOrigin = null
+	if method_mark is CrossOrigin:
+		mark = method_mark as CrossOrigin
+	elif class_mark is CrossOrigin:
+		mark = class_mark as CrossOrigin
+	if mark == null:
+		return {}
+	if not _cors_ok(mark, label):
+		return {}
+	var origins: Array = []
+	for item in mark.origins:
+		origins.append(String(item))
+	if origins.is_empty():
+		origins.append("*")
+	var methods: Array = []
+	for item in mark.methods:
+		methods.append(String(item).to_upper())
+	var headers: Array = []
+	for item in mark.headers:
+		headers.append(String(item))
+	return {
+		"origins": origins,
+		"methods": methods,
+		"headers": headers,
+		"allow_credentials": mark.allow_credentials,
+		"max_age": mark.max_age,
+	}
+
+
+func _cors_ok(mark: CrossOrigin, label: String) -> bool:
 	var wildcard := mark.origins.is_empty() or mark.origins.has("*")
 	if mark.allow_credentials and wildcard:
 		push_error("Web: %s @CrossOrigin cannot allow credentials with origin *." % label)
+		return false
+	return true
 
 
 func _methods(script: GDScript) -> Dictionary:

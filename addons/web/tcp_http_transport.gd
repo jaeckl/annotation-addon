@@ -1,10 +1,11 @@
 class_name TcpHttpTransport
 extends HttpTransport
 
-## HTTP/1.1 listener on TCPServer. One response, then Connection: close.
+## HTTP/1.1 listener on TCPServer. keep_alive false closes after one response.
 var max_body_bytes: int = 1048576
 var max_header_bytes: int = 16384
 var idle_timeout_ms: int = 10000
+var keep_alive: bool = false
 
 var _server := TCPServer.new()
 var _clients: Array = []
@@ -88,15 +89,22 @@ func write(exchange: WebExchange) -> void:
 	if not headers.has("content-type") and response.body.size() > 0:
 		headers["content-type"] = "application/json"
 	headers["content-length"] = str(response.body.size())
-	headers["connection"] = "close"
+	var request_connection := ""
+	if exchange.request != null:
+		request_connection = exchange.request.header("connection").to_lower()
+	var close_after := not keep_alive or request_connection == "close"
+	headers["connection"] = "close" if close_after else "keep-alive"
 	for key in headers:
 		lines += "%s: %s\r\n" % [key, headers[key]]
 	lines += "\r\n"
 	var bytes := lines.to_utf8_buffer()
 	bytes.append_array(response.body)
 	peer.put_data(bytes)
-	peer.disconnect_from_host()
-	_drop(exchange)
+	if close_after:
+		peer.disconnect_from_host()
+		_drop(exchange)
+	else:
+		_reset_client(exchange)
 
 
 func close() -> void:
@@ -235,3 +243,15 @@ func _drop(exchange: WebExchange) -> void:
 			continue
 		kept.append(client)
 	_clients = kept
+
+
+func _reset_client(exchange: WebExchange) -> void:
+	for item in _clients:
+		var client: Dictionary = item
+		if client.get("exchange") != exchange:
+			continue
+		client["buffer"] = PackedByteArray()
+		client["parsed"] = false
+		client.erase("exchange")
+		client["seen"] = Time.get_ticks_msec()
+		return

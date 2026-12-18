@@ -1,9 +1,8 @@
 class_name CrossOrigin
 extends GDScriptAnnotation
 
-## CORS mark. Phase 1 records it and rejects credentialed wildcard origins.
-## Preflight polish is a later phase.
-## Empty origins means "*". Annotation defaults must be constant expressions.
+## CORS mark. Empty origins means "*". Credentialed wildcard origins are rejected.
+## Empty methods means the mapping verbs plus OPTIONS.
 var origins: Array = []
 var methods: Array = []
 var headers: Array = []

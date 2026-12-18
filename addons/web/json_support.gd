@@ -41,6 +41,8 @@ static func reason(status: int) -> String:
 			return "No Content"
 		400:
 			return "Bad Request"
+		403:
+			return "Forbidden"
 		404:
 			return "Not Found"
 		405:
