@@ -8,6 +8,8 @@ var cors_enabled: bool = false
 var codec: WebJsonCodec
 var filters: Array = []
 var fault_handlers: Array = []
+## Optional Requests product; opens request scope around dispatch.
+var requests: Requests = null
 
 
 func _init(mapping_registry: MappingRegistry = null) -> void:
@@ -36,6 +38,17 @@ func dispatch(exchange: WebExchange) -> void:
 		return
 	if exchange.response == null:
 		exchange.response = WebResponse.new()
+	var opened := false
+	if requests != null:
+		opened = requests.open(exchange)
+	RequestScopeContext.open(exchange)
+	_dispatch_inner(exchange)
+	RequestScopeContext.close()
+	if opened and requests != null:
+		requests.close()
+
+
+func _dispatch_inner(exchange: WebExchange) -> void:
 	var request := exchange.request
 	var path := MappingCompiler.new().normalize_path(request.path)
 	if path.is_empty():
@@ -62,7 +75,18 @@ func dispatch(exchange: WebExchange) -> void:
 	request.path_vars = row.get("path_vars", {})
 	if request.path_vars.has("/"):
 		request.path_vars.erase("/")
-	if not _accepts(request, String(row.get("produces", "application/json"))):
+	var is_websocket_row: bool = row.get("websocket", false) == true
+	var wants_upgrade: bool = exchange.attribute("websocket_upgrade") == true
+	if is_websocket_row:
+		if not wants_upgrade:
+			_fail(exchange, 426, "Upgrade Required.")
+			_apply_cors(exchange, row)
+			return
+	elif wants_upgrade and not is_websocket_row:
+		_fail(exchange, 400, "Not a WebSocket route.")
+		_apply_cors(exchange, row)
+		return
+	if not is_websocket_row and not _accepts(request, String(row.get("produces", "application/json"))):
 		_fail(exchange, 406, "Not acceptable.")
 		_apply_cors(exchange, row)
 		return
@@ -80,6 +104,10 @@ func dispatch(exchange: WebExchange) -> void:
 	if _suspended(result):
 		push_error("Web: %s.%s cannot await." % [row.get("label", "?"), method])
 		_fail(exchange, 500, "Handler cannot await.")
+		_apply_cors(exchange, row)
+		return
+	if is_websocket_row:
+		exchange.response.status = 101
 		_apply_cors(exchange, row)
 		return
 	_write(exchange, row, result)
@@ -180,10 +208,70 @@ func _bind(exchange: WebExchange, row: Dictionary) -> Variant:
 				if exchange.response.status >= 400 and exchange.response.body.size() > 0:
 					return null
 				args.append(body_value)
+			"part":
+				var part_value: Variant = _read_part(exchange, row, param)
+				if exchange.response.status >= 400 and exchange.response.body.size() > 0:
+					return null
+				args.append(part_value)
+			"principal":
+				var principal: Variant = exchange.attribute("principal")
+				if principal is WebPrincipal:
+					args.append(principal)
+				else:
+					args.append(null)
+			"websocket":
+				var session: Variant = exchange.attribute("websocket_session")
+				if session is WebSocketSession:
+					args.append(session)
+				else:
+					_fail(exchange, 500, "WebSocket session missing.")
+					return null
 			_:
 				_fail(exchange, 500, "Unknown bind source.")
 				return null
 	return args
+
+
+func _multipart(exchange: WebExchange) -> Dictionary:
+	var cached: Variant = exchange.attribute("multipart")
+	if cached is Dictionary:
+		return cached as Dictionary
+	var parsed := MultipartSupport.parse(exchange.request.body, exchange.request.content_type)
+	exchange.set_attribute("multipart", parsed)
+	return parsed
+
+
+func _read_part(exchange: WebExchange, row: Dictionary, param: Dictionary) -> Variant:
+	var request := exchange.request
+	var required := bool(param.get("required", true))
+	var part_name := String(param.get("name", ""))
+	if request.content_type.strip_edges().is_empty() or not MultipartSupport.is_multipart(request.content_type):
+		_fail(exchange, 415, "Content-Type must be multipart/form-data.")
+		return null
+	var consumes := String(row.get("consumes", "multipart/form-data"))
+	if not consumes.is_empty() and not MultipartSupport.is_multipart(consumes) and not MultipartSupport.is_multipart(request.content_type):
+		_fail(exchange, 415, "Unsupported media type.")
+		return null
+	var parsed := _multipart(exchange)
+	var fields: Dictionary = parsed.get("fields", {})
+	var files: Dictionary = parsed.get("files", {})
+	if files.has(part_name):
+		var file: Dictionary = files[part_name]
+		var wanted := int(param.get("type", TYPE_NIL))
+		if wanted == TYPE_DICTIONARY or String(param.get("type_class", "")) == "Dictionary":
+			return file
+		if wanted == TYPE_STRING or wanted == TYPE_NIL:
+			return String(file.get("text", ""))
+		if wanted == TYPE_PACKED_BYTE_ARRAY:
+			return file.get("bytes", PackedByteArray())
+		return file
+	if fields.has(part_name):
+		var text := String(fields[part_name])
+		return _convert(text, param, exchange)
+	if required:
+		_fail(exchange, 400, "Missing part %s." % part_name)
+		return null
+	return _empty_for(int(param.get("type", TYPE_NIL)))
 
 
 func _read_body(exchange: WebExchange, row: Dictionary, param: Dictionary) -> Variant:
@@ -197,7 +285,13 @@ func _read_body(exchange: WebExchange, row: Dictionary, param: Dictionary) -> Va
 		if body_script != null:
 			return body_script.new()
 		return {} if int(param.get("type", TYPE_NIL)) == TYPE_DICTIONARY else []
-	if request.content_type.strip_edges().is_empty() or not JsonSupport.is_json(request.content_type):
+	if request.content_type.strip_edges().is_empty():
+		_fail(exchange, 415, "Content-Type must be application/json.")
+		return null
+	if MultipartSupport.is_multipart(request.content_type):
+		_fail(exchange, 415, "Use @RequestPart for multipart bodies.")
+		return null
+	if not JsonSupport.is_json(request.content_type):
 		_fail(exchange, 415, "Content-Type must be application/json.")
 		return null
 	var consumes := String(row.get("consumes", "application/json"))
@@ -297,6 +391,13 @@ func _write(exchange: WebExchange, row: Dictionary, result: Variant) -> void:
 		exchange.response.body = result as PackedByteArray
 		if not exchange.response.headers.has("content-type"):
 			exchange.response.header("content-type", String(row.get("produces", "application/octet-stream")))
+		return
+	var produces := String(row.get("produces", "application/json"))
+	if result is String and JsonSupport.is_html(produces):
+		exchange.response.html(result as String, status)
+		return
+	if result is String and JsonSupport.media_type(produces) == "text/plain":
+		exchange.response.text(result as String, status)
 		return
 	if result is Dictionary or result is Array or result is String or result is int or result is float or result is bool:
 		exchange.response.json(result, status)

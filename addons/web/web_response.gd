@@ -19,6 +19,12 @@ func text(value: String, code: int = 200) -> void:
 	body = value.to_utf8_buffer()
 
 
+func html(value: String, code: int = 200) -> void:
+	status = code
+	headers["content-type"] = "text/html; charset=utf-8"
+	body = value.to_utf8_buffer()
+
+
 func empty(code: int = 204) -> void:
 	status = code
 	body = PackedByteArray()

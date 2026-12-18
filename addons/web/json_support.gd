@@ -4,14 +4,26 @@ extends RefCounted
 ## JSON parse and media-type checks for the phase 1 body path.
 
 
-static func is_json(content_type: String) -> bool:
+static func media_type(content_type: String) -> String:
 	var media := content_type.strip_edges().to_lower()
 	if media.is_empty():
-		return false
+		return ""
 	var semi := media.find(";")
 	if semi != -1:
 		media = media.substr(0, semi).strip_edges()
-	return media == "application/json"
+	return media
+
+
+static func is_json(content_type: String) -> bool:
+	return media_type(content_type) == "application/json"
+
+
+static func is_html(content_type: String) -> bool:
+	return media_type(content_type) == "text/html"
+
+
+static func is_multipart(content_type: String) -> bool:
+	return media_type(content_type) == "multipart/form-data"
 
 
 static func parse(bytes: PackedByteArray) -> Variant:
@@ -49,6 +61,8 @@ static func reason(status: int) -> String:
 			return "Method Not Allowed"
 		406:
 			return "Not Acceptable"
+		426:
+			return "Upgrade Required"
 		413:
 			return "Payload Too Large"
 		415:
