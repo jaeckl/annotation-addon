@@ -8,9 +8,13 @@ var feature: String = ""
 const repeatable := true
 
 
-func matches(_context: ConditionContext) -> bool:
+func matches(context: ConditionContext) -> bool:
 	var tag := feature.strip_edges()
 	if tag.is_empty():
 		push_error("IOC: @ConditionalOnFeature needs a feature.")
 		return false
-	return OS.has_feature(tag)
+	if OS.has_feature(tag):
+		return true
+	if context == null:
+		return false
+	return context.features.has(tag)

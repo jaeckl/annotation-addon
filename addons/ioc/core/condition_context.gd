@@ -10,6 +10,8 @@ extends RefCounted
 ## depends_on_scene so this is set. It is null during discovery.
 var environment: PropertyEnvironment
 var scene_root: Node
+## Feature tags this container adds for one test context. Empty in production.
+var features: PackedStringArray = PackedStringArray()
 var _products: Array = []
 
 
