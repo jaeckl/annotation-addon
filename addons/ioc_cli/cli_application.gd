@@ -50,11 +50,15 @@ func run_tokens(tokens: PackedStringArray, allow_quit: bool = false, container: 
 func _finish(result: CliResult, context: CliContext) -> void:
 	if result == null:
 		return
-	if not result.message.is_empty() and result.code != 0:
-		# parse_and_run already printed bind errors; avoid double-print when set.
-		pass
-	if result.code != 0 and context != null and context.messages.is_empty() and not result.message.is_empty():
-		context.print_err(result.message)
+	# parse_and_run / invoke already echo via CliResult.apply_to when messages are new.
+	if context != null and result.echo and not result.message.is_empty():
+		var already := false
+		for item in context.messages:
+			if String(item) == result.message:
+				already = true
+				break
+		if not already:
+			result.apply_to(context)
 	var should_quit := result.should_quit
 	if properties != null and not properties.quit_after_command:
 		should_quit = false

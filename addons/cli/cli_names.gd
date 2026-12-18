@@ -4,6 +4,20 @@ extends RefCounted
 ## Shared naming helpers for command paths and option defaults.
 
 
+static func split_path(text: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var raw := text.strip_edges()
+	if raw.is_empty():
+		return out
+	var normalized := raw.replace("/", " ")
+	for piece in normalized.split(" ", false):
+		var segment := String(piece).strip_edges()
+		if segment.is_empty():
+			continue
+		out.append(segment)
+	return out
+
+
 static func kebab_case(text: String) -> String:
 	var raw := text.strip_edges()
 	if raw.is_empty():

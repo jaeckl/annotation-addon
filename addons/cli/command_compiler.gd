@@ -27,10 +27,10 @@ func register_host(registry: CommandRegistry, script: GDScript, instance: Object
 	var group_name := group_mark.name.strip_edges()
 	if group_name.is_empty():
 		group_name = CliNames.kebab_case(label)
-	if group_name.is_empty():
+	var group_path := CliNames.split_path(group_name)
+	if group_path.is_empty():
 		push_error("Cli: %s has an empty command name." % label)
 		return 0
-	var group_path := PackedStringArray([group_name])
 	var group := registry.add_group(group_path, group_mark.description, group_mark.hidden)
 	if group == null:
 		return 0
@@ -62,12 +62,18 @@ func register_host(registry: CommandRegistry, script: GDScript, instance: Object
 		var leaf_name := leaf_mark.name.strip_edges()
 		if leaf_name.is_empty():
 			leaf_name = CliNames.kebab_case(String(method_name))
+		var leaf_segments := CliNames.split_path(leaf_name)
+		if leaf_segments.is_empty():
+			push_error("Cli: %s.%s has an empty command name." % [label, method_name])
+			continue
 		var plan := build_plan(script, method_name, label)
 		if plan == null:
 			continue
 		if not _return_ok(plan, label, method_name):
 			continue
-		var leaf_path := PackedStringArray([group_name, leaf_name])
+		var leaf_path := group_path.duplicate()
+		for segment in leaf_segments:
+			leaf_path.append(String(segment))
 		var callable := Callable()
 		if instance != null:
 			callable = Callable(instance, method_name)
@@ -124,7 +130,7 @@ func build_plan(script: GDScript, method_name: StringName, label: String = "") -
 			continue
 		if option_mark is Option or argument_mark is Argument:
 			style_a = true
-			var slot := _param_slot(option_mark, argument_mark, parameter, i)
+			var slot := _param_slot(option_mark, argument_mark, parameter, i, script, method_name)
 			if slot.is_empty():
 				push_error("Cli: %s.%s parameter %s is invalid." % [label, method_name, pname])
 				return null
@@ -178,54 +184,54 @@ func _option_names(mark: Option, fallback_key: String) -> PackedStringArray:
 	return names
 
 
-func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: ParameterInfo, index: int) -> Dictionary:
+func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: ParameterInfo, index: int, host_script: GDScript, method_name: StringName) -> Dictionary:
 	var pname := String(parameter.name)
 	var type_code := int(parameter.type)
 	var type_class := String(parameter.type_class)
 	if option_mark is Option:
 		var mark := option_mark as Option
 		var names := _option_names(mark, pname)
-		var arity := mark.arity.strip_edges()
-		var is_flag := arity == "0" or (arity == "1" and type_code == TYPE_BOOL and mark.default_value.is_empty())
-		if is_flag:
-			arity = "0"
-		return {
-			"kind": "option",
-			"key": "p:%s" % pname,
-			"name": pname,
-			"names": names,
-			"description": mark.description,
-			"required": mark.required,
-			"default": mark.default_value,
-			"arity": arity,
-			"flag": is_flag,
-			"hidden": mark.hidden,
-			"type": type_code,
-			"type_class": type_class,
-			"param_index": index,
-			"field": "",
-		}
+		var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, true)
+		if shaped.is_empty():
+			return {}
+		shaped["kind"] = "option"
+		shaped["key"] = "p:%s" % pname
+		shaped["name"] = pname
+		shaped["names"] = names
+		shaped["description"] = mark.description
+		shaped["default"] = mark.default_value
+		shaped["hidden"] = mark.hidden
+		shaped["type"] = type_code
+		shaped["type_class"] = type_class
+		shaped["param_index"] = index
+		shaped["field"] = ""
+		shaped["host_script"] = host_script
+		shaped["method"] = String(method_name)
+		shaped["param_name"] = pname
+		return shaped
 	if argument_mark is Argument:
 		var mark := argument_mark as Argument
 		var arg_name := mark.name.strip_edges()
 		if arg_name.is_empty():
 			arg_name = pname
-		return {
-			"kind": "argument",
-			"key": "p:%s" % pname,
-			"name": arg_name,
-			"names": PackedStringArray(),
-			"description": mark.description,
-			"required": mark.required,
-			"default": mark.default_value,
-			"arity": mark.arity.strip_edges(),
-			"flag": false,
-			"hidden": false,
-			"type": type_code,
-			"type_class": type_class,
-			"param_index": index,
-			"field": "",
-		}
+		var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, false)
+		if shaped.is_empty():
+			return {}
+		shaped["kind"] = "argument"
+		shaped["key"] = "p:%s" % pname
+		shaped["name"] = arg_name
+		shaped["names"] = PackedStringArray()
+		shaped["description"] = mark.description
+		shaped["default"] = mark.default_value
+		shaped["hidden"] = false
+		shaped["type"] = type_code
+		shaped["type_class"] = type_class
+		shaped["param_index"] = index
+		shaped["field"] = ""
+		shaped["host_script"] = host_script
+		shaped["method"] = String(method_name)
+		shaped["param_name"] = pname
+		return shaped
 	return {}
 
 
@@ -280,51 +286,81 @@ func _dto_slots(dto_script: GDScript, label: String, method_name: StringName) ->
 			if option_mark is Option:
 				var mark := option_mark as Option
 				var names := _option_names(mark, field)
-				var arity := mark.arity.strip_edges()
-				var is_flag := arity == "0" or (arity == "1" and type_code == TYPE_BOOL and mark.default_value.is_empty())
-				if is_flag:
-					arity = "0"
-				slots.append({
-					"kind": "option",
-					"key": "f:%s" % field,
-					"name": field,
-					"names": names,
-					"description": mark.description,
-					"required": mark.required,
-					"default": mark.default_value,
-					"arity": arity,
-					"flag": is_flag,
-					"hidden": mark.hidden,
-					"type": type_code,
-					"type_class": type_class,
-					"param_index": -1,
-					"field": field,
-				})
+				var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, true)
+				if shaped.is_empty():
+					return null
+				shaped["kind"] = "option"
+				shaped["key"] = "f:%s" % field
+				shaped["name"] = field
+				shaped["names"] = names
+				shaped["description"] = mark.description
+				shaped["default"] = mark.default_value
+				shaped["hidden"] = mark.hidden
+				shaped["type"] = type_code
+				shaped["type_class"] = type_class
+				shaped["param_index"] = -1
+				shaped["field"] = field
+				shaped["host_script"] = dto_script
+				shaped["method"] = ""
+				shaped["param_name"] = ""
+				slots.append(shaped)
 			elif argument_mark is Argument:
 				var mark := argument_mark as Argument
 				var arg_name := mark.name.strip_edges()
 				if arg_name.is_empty():
 					arg_name = field
-				slots.append({
-					"kind": "argument",
-					"key": "f:%s" % field,
-					"name": arg_name,
-					"names": PackedStringArray(),
-					"description": mark.description,
-					"required": mark.required,
-					"default": mark.default_value,
-					"arity": mark.arity.strip_edges(),
-					"flag": false,
-					"hidden": false,
-					"type": type_code,
-					"type_class": type_class,
-					"param_index": -1,
-					"field": field,
-				})
+				var shaped := _shape_arity(mark.arity, type_code, mark.default_value, mark.required, false)
+				if shaped.is_empty():
+					return null
+				shaped["kind"] = "argument"
+				shaped["key"] = "f:%s" % field
+				shaped["name"] = arg_name
+				shaped["names"] = PackedStringArray()
+				shaped["description"] = mark.description
+				shaped["default"] = mark.default_value
+				shaped["hidden"] = false
+				shaped["type"] = type_code
+				shaped["type_class"] = type_class
+				shaped["param_index"] = -1
+				shaped["field"] = field
+				shaped["host_script"] = dto_script
+				shaped["method"] = ""
+				shaped["param_name"] = ""
+				slots.append(shaped)
 	if slots.is_empty():
 		push_error("Cli: %s.%s DTO has no @Option/@Argument fields." % [label, method_name])
 		return null
 	return slots
+
+
+func _shape_arity(raw_arity: String, type_code: int, default_value: String, required: bool, is_option: bool) -> Dictionary:
+	var arity := raw_arity.strip_edges()
+	if arity.is_empty():
+		arity = "1"
+	# Bool options default to flags when arity is left at "1".
+	if is_option and arity == "1" and type_code == TYPE_BOOL and default_value.is_empty():
+		arity = "0"
+	var parsed := CliArity.parse(arity)
+	if not bool(parsed.get("ok", false)):
+		push_error(String(parsed.get("message", "Cli: bad arity.")))
+		return {}
+	var min_count := int(parsed.get("min", 1))
+	var max_count := int(parsed.get("max", 1))
+	var is_flag := bool(parsed.get("flag", false))
+	var multi := bool(parsed.get("multi", false))
+	var effectively_required := required
+	if min_count == 0:
+		effectively_required = false
+	elif not is_option and min_count >= 1:
+		effectively_required = true
+	return {
+		"arity": arity,
+		"arity_min": min_count,
+		"arity_max": max_count,
+		"flag": is_flag,
+		"multi": multi,
+		"required": effectively_required,
+	}
 
 
 func _slots_ok(slots: Array, label: String, method_name: StringName) -> bool:
@@ -333,6 +369,11 @@ func _slots_ok(slots: Array, label: String, method_name: StringName) -> bool:
 	var arguments: Array = []
 	for item in slots:
 		var slot: Dictionary = item
+		var arity := String(slot.get("arity", "1"))
+		var parsed := CliArity.parse(arity)
+		if not bool(parsed.get("ok", false)):
+			push_error("Cli: %s.%s %s" % [label, method_name, String(parsed.get("message", "bad arity")).trim_prefix("Cli: ")])
+			return false
 		if String(slot.get("kind", "")) == "option":
 			var names: PackedStringArray = slot.get("names", PackedStringArray())
 			if names.is_empty():
@@ -346,16 +387,14 @@ func _slots_ok(slots: Array, label: String, method_name: StringName) -> bool:
 				option_names[key] = true
 		elif String(slot.get("kind", "")) == "argument":
 			arguments.append(slot)
-			var arity := String(slot.get("arity", "1"))
-			if arity == "1..*" or arity == "*":
+			if bool(slot.get("multi", false)) or arity == "1..*" or arity == "*" or arity == "0..*":
 				varargs += 1
 	if varargs > 1:
 		push_error("Cli: %s.%s has more than one varargs argument." % [label, method_name])
 		return false
 	if varargs == 1:
 		var last: Dictionary = arguments[arguments.size() - 1]
-		var arity := String(last.get("arity", "1"))
-		if arity != "1..*" and arity != "*":
+		if not bool(last.get("multi", false)):
 			push_error("Cli: %s.%s varargs must be last among positionals." % [label, method_name])
 			return false
 	return true
