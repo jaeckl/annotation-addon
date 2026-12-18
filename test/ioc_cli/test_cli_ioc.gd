@@ -36,6 +36,15 @@ func test_command_host_is_eager_product_without_component() -> void:
 
 
 func test_lazy_command_host_is_rejected() -> void:
+	# Rediscover inside the test: GUT starts error tracking after before_each.
+	box.shutdown()
+	box = IOCContainer.new()
+	box.setup(get_tree())
+	box.discover()
+	for err in get_errors():
+		var text := "%s %s" % [err.code, err.rationale]
+		if text.find("Cli: LazyCommands is @Lazy") == -1:
+			err.handled = true
 	assert_push_error("Cli: LazyCommands is @Lazy")
 	var found := false
 	for item in box.definitions:

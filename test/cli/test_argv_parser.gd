@@ -88,6 +88,7 @@ func test_bad_int_option() -> void:
 	var parser := ArgvParser.new()
 	var result := parser.parse_and_run(registry, PackedStringArray(["greet", "hello", "Ada", "--times", "nope"]), CliContext.new(), FieldMapper.new())
 	assert_eq(result.code, 2)
+	assert_push_error("Map: nope is not an int.")
 
 
 func test_cli_context_is_injected() -> void:

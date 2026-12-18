@@ -169,15 +169,22 @@ func build_plan(script: GDScript, method_name: StringName, label: String = "") -
 	return plan
 
 
+func _option_names(mark: Option, fallback_key: String) -> PackedStringArray:
+	var names := PackedStringArray()
+	for item in mark.names:
+		names.append(String(item))
+	if names.is_empty():
+		return CliNames.default_option_names(fallback_key)
+	return names
+
+
 func _param_slot(option_mark: Variant, argument_mark: Variant, parameter: ParameterInfo, index: int) -> Dictionary:
 	var pname := String(parameter.name)
 	var type_code := int(parameter.type)
 	var type_class := String(parameter.type_class)
 	if option_mark is Option:
 		var mark := option_mark as Option
-		var names := mark.names.duplicate()
-		if names.is_empty():
-			names = CliNames.default_option_names(pname)
+		var names := _option_names(mark, pname)
 		var arity := mark.arity.strip_edges()
 		var is_flag := arity == "0" or (arity == "1" and type_code == TYPE_BOOL and mark.default_value.is_empty())
 		if is_flag:
@@ -272,9 +279,7 @@ func _dto_slots(dto_script: GDScript, label: String, method_name: StringName) ->
 			var type_class := String(info.type_class)
 			if option_mark is Option:
 				var mark := option_mark as Option
-				var names := mark.names.duplicate()
-				if names.is_empty():
-					names = CliNames.default_option_names(field)
+				var names := _option_names(mark, field)
 				var arity := mark.arity.strip_edges()
 				var is_flag := arity == "0" or (arity == "1" and type_code == TYPE_BOOL and mark.default_value.is_empty())
 				if is_flag:

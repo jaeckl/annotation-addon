@@ -3,7 +3,8 @@ extends GDScriptAnnotation
 
 ## Named option on a command parameter or DTO field. Empty names default to
 ## --<param-or-field> with underscores as hyphens. Arity "0" is a flag.
-var names: PackedStringArray = PackedStringArray()
+## Use Array (not PackedStringArray()) so the attribute default is a constant.
+var names: Array = []
 var description: String = ""
 var required: bool = false
 var default_value: String = ""

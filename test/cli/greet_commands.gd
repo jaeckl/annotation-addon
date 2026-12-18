@@ -10,7 +10,7 @@ var last_times: int = 0
 func hello(
 	@Argument(name="name", description="Who to greet") person: String,
 	@Option(names=["--times", "-t"], description="Repeat count") times: int = 1,
-	context: CliContext,
+	context: CliContext = null,
 ) -> CliResult:
 	last_name = person
 	last_times = times
