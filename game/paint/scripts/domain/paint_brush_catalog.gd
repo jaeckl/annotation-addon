@@ -62,7 +62,7 @@ func stamp_at(target: Image, stamp: Image, center: Vector2i, tint: Color, size_p
 	var dirty := Rect2i(origin, Vector2i(dim, dim))
 	for y in dim:
 		for x in dim:
-			var mask := footprint.get_pixel(x, y)
+			var mask: Color = footprint.get_pixel(x, y)
 			if mask.a <= 0.001:
 				continue
 			var px := origin.x + x

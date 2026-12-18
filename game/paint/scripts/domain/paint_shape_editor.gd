@@ -297,24 +297,24 @@ func _draw_line(img: Image, a: Vector2i, b: Vector2i, color: Color, width: int) 
 	for p in points:
 		for y in range(p.y - half, p.y - half + width):
 			for x in range(p.x - half, p.x - half + width):
-				_set(img, x, y, color)
+				_blend_pixel(img, x, y, color)
 
 
 func _fill_rect(img: Image, rect: Rect2i, color: Color) -> void:
 	for y in range(rect.position.y, rect.end.y + 1):
 		for x in range(rect.position.x, rect.end.x + 1):
-			_set(img, x, y, color)
+			_blend_pixel(img, x, y, color)
 
 
 func _stroke_rect(img: Image, rect: Rect2i, color: Color, width: int) -> void:
 	for i in width:
 		var r := Rect2i(rect.position - Vector2i(i, i), rect.size + Vector2i(i * 2, i * 2))
 		for x in range(r.position.x, r.end.x + 1):
-			_set(img, x, r.position.y, color)
-			_set(img, x, r.end.y, color)
+			_blend_pixel(img, x, r.position.y, color)
+			_blend_pixel(img, x, r.end.y, color)
 		for y in range(r.position.y, r.end.y + 1):
-			_set(img, r.position.x, y, color)
-			_set(img, r.end.x, y, color)
+			_blend_pixel(img, r.position.x, y, color)
+			_blend_pixel(img, r.end.x, y, color)
 
 
 func _fill_ellipse(img: Image, rect: Rect2i, color: Color) -> void:
@@ -327,7 +327,7 @@ func _fill_ellipse(img: Image, rect: Rect2i, color: Color) -> void:
 			var nx := (x - cx) / rx
 			var ny := (y - cy) / ry
 			if nx * nx + ny * ny <= 1.0:
-				_set(img, x, y, color)
+				_blend_pixel(img, x, y, color)
 
 
 func _stroke_ellipse(img: Image, rect: Rect2i, color: Color, width: int) -> void:
@@ -343,14 +343,14 @@ func _stroke_ellipse(img: Image, rect: Rect2i, color: Color, width: int) -> void
 			var ny := (y - cy) / ry
 			var d := nx * nx + ny * ny
 			if d <= outer * outer and d >= inner * inner:
-				_set(img, x, y, color)
+				_blend_pixel(img, x, y, color)
 
 
 func _fill_rounded(img: Image, rect: Rect2i, color: Color, radius: int) -> void:
 	for y in range(rect.position.y, rect.end.y + 1):
 		for x in range(rect.position.x, rect.end.x + 1):
 			if _in_rounded(Vector2i(x, y), rect, radius):
-				_set(img, x, y, color)
+				_blend_pixel(img, x, y, color)
 
 
 func _stroke_rounded(img: Image, rect: Rect2i, color: Color, width: int, radius: int) -> void:
@@ -359,7 +359,7 @@ func _stroke_rounded(img: Image, rect: Rect2i, color: Color, width: int, radius:
 		for y in range(r.position.y, r.end.y + 1):
 			for x in range(r.position.x, r.end.x + 1):
 				if _in_rounded(Vector2i(x, y), r, radius + i) and not _in_rounded(Vector2i(x, y), Rect2i(r.position + Vector2i(1, 1), r.size - Vector2i(2, 2)), maxi(0, radius + i - 1)):
-					_set(img, x, y, color)
+					_blend_pixel(img, x, y, color)
 
 
 func _in_rounded(p: Vector2i, rect: Rect2i, radius: int) -> bool:
@@ -391,7 +391,7 @@ func _in_rounded(p: Vector2i, rect: Rect2i, radius: int) -> bool:
 	return local.x >= r and local.x <= w - r and local.y >= 0 and local.y <= h
 
 
-func _set(img: Image, x: int, y: int, color: Color) -> void:
+func _blend_pixel(img: Image, x: int, y: int, color: Color) -> void:
 	if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
 		return
 	if color.a <= 0.0:
