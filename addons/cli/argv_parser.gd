@@ -106,18 +106,18 @@ func invoke(parsed: Dictionary, mapper: FieldMapper = null) -> CliResult:
 		outcome.code = 2
 		outcome.message = "Cli: no handler."
 		return outcome
-	return _map_return(result, node)
+	var mapped := _map_return(result, node)
+	mapped.apply_to(context)
+	return mapped
 
 
 func parse_and_run(registry: CommandRegistry, tokens: PackedStringArray, context: CliContext = null, mapper: FieldMapper = null) -> CliResult:
 	var parsed := parse(registry, tokens, context)
 	var ctx := parsed.get("context") as CliContext
 	if not bool(parsed.get("ok", false)):
-		var failed := CliResult.new()
-		failed.code = int(parsed.get("exit_code", 2))
-		failed.message = String(parsed.get("message", ""))
-		if ctx != null and not failed.message.is_empty():
-			ctx.print_err(failed.message)
+		var failed := CliResult.fail(int(parsed.get("exit_code", 2)), String(parsed.get("message", "")))
+		if ctx != null:
+			failed.apply_to(ctx)
 		return failed
 	return invoke(parsed, mapper)
 
@@ -183,7 +183,16 @@ func _bind_tokens(plan: BindPlan, tokens: PackedStringArray) -> Dictionary:
 				if i >= tokens.size() or String(tokens[i]).begins_with("-"):
 					return {"ok": false, "message": "Cli: %s needs a value." % option_name}
 				raw = String(tokens[i])
-			values[key] = raw
+			if bool(slot.get("multi", false)):
+				if not values.has(key):
+					values[key] = PackedStringArray()
+				var bucket: PackedStringArray = values[key]
+				bucket.append(raw)
+				values[key] = bucket
+			else:
+				if values.has(key):
+					return {"ok": false, "message": "Cli: %s was given more than once." % option_name}
+				values[key] = raw
 			i += 1
 			continue
 		positional_values.append(token)
@@ -191,18 +200,22 @@ func _bind_tokens(plan: BindPlan, tokens: PackedStringArray) -> Dictionary:
 	var pos := 0
 	for slot in positionals:
 		var key := String(slot.get("key", ""))
-		var arity := String(slot.get("arity", "1"))
-		if arity == "1..*" or arity == "*":
-			var gathered: PackedStringArray = PackedStringArray()
+		var min_count := int(slot.get("arity_min", 1 if bool(slot.get("required", true)) else 0))
+		var max_count := int(slot.get("arity_max", 1))
+		var multi := bool(slot.get("multi", false)) or max_count < 0 or max_count > 1
+		if multi:
+			var gathered := PackedStringArray()
 			while pos < positional_values.size():
+				if max_count >= 0 and gathered.size() >= max_count:
+					break
 				gathered.append(String(positional_values[pos]))
 				pos += 1
-			if gathered.is_empty() and bool(slot.get("required", true)):
+			if gathered.size() < min_count:
 				return {"ok": false, "message": "Cli: missing argument <%s>." % slot.get("name", "arg")}
 			values[key] = gathered
 			continue
 		if pos >= positional_values.size():
-			if bool(slot.get("required", true)):
+			if min_count > 0:
 				var fallback := String(slot.get("default", ""))
 				if fallback.is_empty():
 					return {"ok": false, "message": "Cli: missing argument <%s>." % slot.get("name", "arg")}
@@ -219,11 +232,21 @@ func _bind_tokens(plan: BindPlan, tokens: PackedStringArray) -> Dictionary:
 		if String(slot.get("kind", "")) != "option":
 			continue
 		var key := String(slot.get("key", ""))
+		var min_count := int(slot.get("arity_min", 0 if bool(slot.get("flag", false)) else (1 if bool(slot.get("required", false)) else 0)))
+		var max_count := int(slot.get("arity_max", 0 if bool(slot.get("flag", false)) else 1))
+		var names: PackedStringArray = slot.get("names", PackedStringArray())
+		var shown := String(names[0]) if not names.is_empty() else String(slot.get("name", "option"))
+		if bool(slot.get("multi", false)):
+			var gathered: PackedStringArray = values.get(key, PackedStringArray())
+			if gathered.size() < min_count:
+				return {"ok": false, "message": "Cli: missing option %s." % shown}
+			if max_count >= 0 and gathered.size() > max_count:
+				return {"ok": false, "message": "Cli: %s expects at most %s values." % [shown, max_count]}
+			values[key] = gathered
+			continue
 		if values.has(key):
 			continue
-		if bool(slot.get("required", false)):
-			var names: PackedStringArray = slot.get("names", PackedStringArray())
-			var shown := String(names[0]) if not names.is_empty() else String(slot.get("name", "option"))
+		if min_count > 0 or bool(slot.get("required", false)):
 			return {"ok": false, "message": "Cli: missing option %s." % shown}
 		var fallback := String(slot.get("default", ""))
 		if not fallback.is_empty():
