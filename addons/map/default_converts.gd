@@ -12,7 +12,7 @@ static func install(registry: ConvertsRegistry) -> void:
 	_scalar(registry, TYPE_INT, _to_int)
 	_scalar(registry, TYPE_FLOAT, _to_float)
 	_scalar(registry, TYPE_BOOL, _to_bool)
-	_scalar(registry, TYPE_STRING, _to_string)
+	_scalar(registry, TYPE_STRING, _as_string)
 	_scalar(registry, TYPE_STRING_NAME, _to_string_name)
 	registry.register({
 		"id": "default_iso_date",
@@ -85,7 +85,8 @@ static func _to_bool(value: Variant) -> Dictionary:
 	return _ok(text == "true")
 
 
-static func _to_string(value: Variant) -> Dictionary:
+static func _as_string(value: Variant) -> Dictionary:
+	## Named _as_string: Object already owns _to_string() -> String.
 	return _ok(String(value))
 
 

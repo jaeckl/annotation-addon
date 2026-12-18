@@ -65,7 +65,8 @@ func convert_member(script: GDScript, member_name: StringName, value: Variant) -
 		_error("Map: %s has no field %s." % [_script_name(script), String(member_name)])
 		return {"ok": false, "value": value, "message": _message}
 	var pin := _pin_for(script, String(member_name))
-	return convert(int(field["type"]), value, String(field["class"]), pin)
+	# Bare convert() binds Object.convert (2 args). Keep FieldMapper.convert API; call self.
+	return self.convert(int(field["type"]), value, String(field["class"]), pin)
 
 
 func _fill_into(instance: Object, source: Dictionary, depth: int) -> bool:

@@ -76,15 +76,32 @@ func convert(value: Variant, target_type: int, target_class: String = "", pinned
 					type_string(typeof(value)),
 				])
 				return {"ok": false, "value": value, "message": _message}
-			return _run(entry, value)
+			var pinned_outcome := _run(entry, value)
+			if bool(pinned_outcome.get("decline", false)):
+				_error("Map: converter %s returned null." % pin)
+				return {"ok": false, "value": value, "message": _message}
+			return pinned_outcome
 		_error("Map: converter id %s is not registered." % pin)
 		return {"ok": false, "value": value, "message": _message}
 	if _already_typed(value, target_type, target_class):
 		return {"ok": true, "value": value, "message": ""}
+	var saw_pair := false
 	for entry in _entries:
 		if not _pair_fits(entry, value, target_type, target_class):
 			continue
-		return _run(entry, value)
+		saw_pair = true
+		var outcome := _run(entry, value)
+		if bool(outcome.get("ok", false)):
+			return outcome
+		# Soft decline (null from a user callable): try the next pair match so a
+		# pin-capable converter does not shadow a later default for open walks.
+		if bool(outcome.get("decline", false)):
+			_failed = false
+			_message = ""
+			continue
+		return outcome
+	if saw_pair:
+		return {"ok": false, "value": value, "message": _message}
 	_error("Map: no converter for %s → %s." % [
 		type_string(typeof(value)),
 		_target_label(target_type, target_class),
@@ -106,6 +123,9 @@ func _run(entry: Dictionary, value: Variant) -> Dictionary:
 				push_error(message)
 			return {"ok": false, "value": value, "message": message}
 		return {"ok": true, "value": outcome.get("value", null), "message": ""}
+	# Raw null from a user @Converts method: soft decline (no push_error).
+	if result == null:
+		return {"ok": false, "value": value, "message": "", "decline": true}
 	return {"ok": true, "value": result, "message": ""}
 
 
