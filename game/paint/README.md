@@ -40,6 +40,16 @@ HTTP mirror lives on `@RestController` class `PaintRest` at `/api/paint` (not mi
 | `save_png` | `POST /api/paint/save` | JSON `{ path }` — write flattened file |
 | `canvas_png` | `GET /api/paint/canvas` | **Merged** visible layers → one PNG |
 | (same pixels) | `GET /api/paint/canvas.png` | Raw `image/png` bytes of that merge |
+| `set_grid` | `POST /api/paint/grid` | Pixel grid overlay `{ visible }` |
+| `set_snap` | `POST /api/paint/snap` | Stroke snap `{ enabled, cell? }` (1/2/4/8) |
+| `set_zoom` | `POST /api/paint/zoom` | NN integer zoom `{ level }` (1/2/4/8) |
+| `set_onion` | `POST /api/paint/onion` | Onion visibility/opacity |
+| `load_onion_png` | `POST /api/paint/onion/load` | PNG path as reference underlay |
+| `onion_from_layer` | `POST /api/paint/onion/from-layer` | Use layer pixels as onion |
+| `clear_onion` | `POST /api/paint/onion/clear` | Clear reference |
+| `set_palette_lock` | `POST /api/paint/palette-lock` | Indexed Color1/2 + fill |
+
+**Pixel-art chrome:** tool-strip toggles/chips for Grid, Snap (1/2/4/8), Zoom 1×/2×/4×/8× (nearest-neighbor), Onion, Indexed palette lock. Strokes snap when Snap is on; `PaintRemoteOps` applies the same snap to stamp/stroke/fill/shape.
 
 **Vision-ready MCP:** `canvas_png` is not text-only. `McpSession` turns image-export dicts (`mime`/`mimeType` + `png_base64`/`data`) into MCP content blocks:
 

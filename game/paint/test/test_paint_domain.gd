@@ -111,3 +111,89 @@ func test_compositor_flat_png_bytes() -> void:
 	var raw := comp.export_png_bytes()
 	assert_gt(raw.size(), 8)
 	assert_eq(raw[0], 0x89)
+
+
+func test_snap_pixel_cell_grid() -> void:
+	var tools := PaintToolState.new()
+	tools.set_snap_enabled(false)
+	assert_eq(tools.snap_pixel(Vector2i(7, 9)), Vector2i(7, 9))
+	tools.set_snap_enabled(true)
+	tools.set_snap_cell(1)
+	assert_eq(tools.snap_pixel(Vector2i(7, 9)), Vector2i(7, 9))
+	tools.set_snap_cell(4)
+	assert_eq(tools.snap_pixel(Vector2i(7, 9)), Vector2i(4, 8))
+	tools.set_snap_cell(8)
+	assert_eq(tools.snap_pixel(Vector2i(15, 3)), Vector2i(8, 0))
+	## Invalid cell sizes normalize to 1.
+	tools.set_snap_cell(3)
+	assert_eq(tools.snap_cell, 1)
+
+
+func test_zoom_level_nearest_neighbor_steps() -> void:
+	var tools := PaintToolState.new()
+	tools.set_zoom_level(1)
+	assert_eq(tools.zoom_level, 1)
+	assert_eq(tools.zoom, 1.0)
+	tools.set_zoom_level(3)
+	assert_eq(tools.zoom_level, 1)
+	tools.set_zoom_level(4)
+	assert_eq(tools.zoom_level, 4)
+	assert_eq(tools.zoom, 4.0)
+	tools.cycle_zoom(false)
+	assert_eq(tools.zoom_level, 8)
+	tools.cycle_zoom(false)
+	assert_eq(tools.zoom_level, 8)
+	tools.cycle_zoom(true)
+	assert_eq(tools.zoom_level, 4)
+
+
+func test_palette_lock_quantizes_colors() -> void:
+	var colors := PaintColorState.new()
+	colors.set_palette_lock(false)
+	colors.set_color1(Color(0.9, 0.1, 0.1))
+	assert_eq(colors.color1, Color(0.9, 0.1, 0.1))
+	colors.set_palette_lock(true)
+	## Near red → palette RED.
+	assert_eq(colors.color1, Color.RED)
+	colors.set_color1(Color(0.1, 0.1, 0.95))
+	assert_eq(colors.color1, Color.BLUE)
+	colors.set_color2(Color(0.95, 0.95, 0.1))
+	assert_eq(colors.color2, Color.YELLOW)
+	var q := colors.quantize(Color(0.2, 0.8, 0.2))
+	assert_eq(q, Color.GREEN)
+
+
+func test_onion_from_layer_and_clear() -> void:
+	var doc := _doc(16, 16)
+	doc.active_layer().image.set_pixel(2, 2, Color.MAGENTA)
+	var tools := PaintToolState.new()
+	assert_true(tools.set_onion_from_layer(doc.active_layer()))
+	assert_true(tools.onion_visible)
+	assert_not_null(tools.onion_image)
+	assert_eq(tools.onion_image.get_pixel(2, 2), Color.MAGENTA)
+	tools.set_onion_opacity(0.5)
+	assert_eq(tools.onion_opacity, 0.5)
+	tools.clear_onion()
+	assert_false(tools.onion_visible)
+	assert_null(tools.onion_image)
+
+
+func test_remote_ops_snap_and_palette() -> void:
+	var ops := PaintOpsTestHelper.make_ops(32, 32)
+	ops.set_snap(true, 4)
+	var stroked := ops.stroke_line(5, 6, 9, 10, "pencil")
+	assert_true(bool(stroked.get("ok", false)))
+	assert_eq(int(stroked.get("x0", -1)), 4)
+	assert_eq(int(stroked.get("y0", -1)), 4)
+	assert_eq(int(stroked.get("x1", -1)), 8)
+	assert_eq(int(stroked.get("y1", -1)), 8)
+	ops.set_zoom(8)
+	assert_eq(ops.tools.zoom_level, 8)
+	ops.set_palette_lock(true)
+	ops.set_color("color1", 0.95, 0.05, 0.05, 1.0)
+	assert_eq(ops.colors.color1, Color.RED)
+	var info := ops.paint_info()
+	assert_true(bool(info.get("snap_enabled", false)))
+	assert_eq(int(info.get("snap_cell", 0)), 4)
+	assert_eq(int(info.get("zoom_level", 0)), 8)
+	assert_true(bool(info.get("palette_lock", false)))
