@@ -2223,14 +2223,32 @@ func _is_error_of_type(err, error_type_name):
 	return err.call(_error_type_check_methods[error_type_name])
 
 
+# push_error and engine errors are both "logged failures". Godot 4.8+ and some
+# custom builds classify push_error under the engine logger site, while older
+# builds keep the push_error channel. Tests in this project use either assert,
+# so both channels are accepted for those two kinds.
+func _logged_error_type_names(error_type_name):
+	if(error_type_name == "push_error" or error_type_name == "engine"):
+		return ["push_error", "engine"]
+	return [error_type_name]
+
+
+func _is_error_of_types(err, error_type_names):
+	for error_type_name in error_type_names:
+		if(_is_error_of_type(err, error_type_name)):
+			return true
+	return false
+
+
 func _assert_error_count(count, error_type_name, msg):
 	var consumed_count = 0
 	var errors = gut.error_tracker.get_errors_for_test()
 	var found = []
 	var disp = msg
+	var type_names = _logged_error_type_names(error_type_name)
 
 	for err in errors:
-		if(_is_error_of_type(err, error_type_name)):
+		if(_is_error_of_types(err, type_names)):
 			if(consumed_count < count):
 				err.handled = true
 				consumed_count += 1
@@ -2254,9 +2272,10 @@ func _assert_error_text(text, error_type_name, msg):
 	var errors = gut.error_tracker.get_errors_for_test()
 	var found = []
 	var disp = msg
+	var type_names = _logged_error_type_names(error_type_name)
 
 	for err in errors:
-		if(!err.handled and _is_error_of_type(err, error_type_name) and err.contains_text(text)):
+		if(!err.handled and _is_error_of_types(err, type_names) and err.contains_text(text)):
 			if(consumed_count == 0):
 				err.handled = true
 				consumed_count += 1
