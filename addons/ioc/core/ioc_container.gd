@@ -3030,7 +3030,9 @@ func _is_product_script(script: GDScript) -> bool:
 		return true
 	if _is_rest_controller(script):
 		return true
-	return _is_command_host(script)
+	if _is_command_host(script):
+		return true
+	return _is_mcp_server(script)
 
 
 func _is_rest_controller(script: GDScript) -> bool:
@@ -3042,6 +3044,13 @@ func _is_rest_controller(script: GDScript) -> bool:
 
 func _is_command_host(script: GDScript) -> bool:
 	var mark := _scripts.get("Command") as GDScript
+	if script == null or mark == null:
+		return false
+	return AnnotationUtils.has_annotation(script, mark)
+
+
+func _is_mcp_server(script: GDScript) -> bool:
+	var mark := _scripts.get("McpServer") as GDScript
 	if script == null or mark == null:
 		return false
 	return AnnotationUtils.has_annotation(script, mark)
@@ -3063,6 +3072,9 @@ func _rest_controller_admitted(script: GDScript, run: bool, scene_scoped: bool) 
 		return false
 	if AnnotationUtils.has_annotation(script, Aspect):
 		push_error("Web: %s is @RestController and @Aspect." % label)
+		return false
+	if _is_mcp_server(script):
+		push_error("Web: %s cannot combine @RestController with @McpServer." % label)
 		return false
 	return true
 
@@ -3086,6 +3098,35 @@ func _command_host_admitted(script: GDScript, run: bool, scene_scoped: bool) -> 
 		return false
 	if AnnotationUtils.has_annotation(script, RestController):
 		push_error("Cli: %s cannot combine @Command with @RestController." % label)
+		return false
+	if _is_mcp_server(script):
+		push_error("Cli: %s cannot combine @Command with @McpServer." % label)
+		return false
+	return true
+
+
+func _mcp_server_admitted(script: GDScript, run: bool, scene_scoped: bool) -> bool:
+	var label := _script_name(script)
+	if AnnotationUtils.has_annotation(script, Lazy):
+		push_error("Mcp: %s is @Lazy. An MCP server is eager." % label)
+		return false
+	if run or scene_scoped:
+		push_error("Mcp: %s must stay app scoped." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Pooled):
+		push_error("Mcp: %s is @McpServer and @Pooled." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Scene):
+		push_error("Mcp: %s is @McpServer and @Scene." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Aspect):
+		push_error("Mcp: %s is @McpServer and @Aspect." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, RestController):
+		push_error("Mcp: %s cannot combine @McpServer with @RestController." % label)
+		return false
+	if _is_command_host(script):
+		push_error("Mcp: %s cannot combine @McpServer with @Command." % label)
 		return false
 	return true
 
@@ -3120,6 +3161,9 @@ func _scan(script: GDScript) -> void:
 	if _is_command_host(script) and AnnotationUtils.has_annotation(script, Configuration):
 		push_error("Cli: %s is @Command and @Configuration." % _script_name(script))
 		return
+	if _is_mcp_server(script) and AnnotationUtils.has_annotation(script, Configuration):
+		push_error("Mcp: %s is @McpServer and @Configuration." % _script_name(script))
+		return
 	if AnnotationUtils.has_annotation(script, Configuration):
 		if AnnotationUtils.has_annotation(script, Pooled):
 			push_error("IOC: %s is @Pooled on a configuration." % _script_name(script))
@@ -3151,6 +3195,11 @@ func _scan(script: GDScript) -> void:
 			return
 		if _is_command_host(script) and request_scoped:
 			push_error("Cli: %s must stay app scoped." % _script_name(script))
+			return
+		if _is_mcp_server(script) and not _mcp_server_admitted(script, run, scene_scoped):
+			return
+		if _is_mcp_server(script) and request_scoped:
+			push_error("Mcp: %s must stay app scoped." % _script_name(script))
 			return
 		if AnnotationUtils.has_annotation(script, Pooled):
 			if run:
@@ -3199,6 +3248,8 @@ func _scan(script: GDScript) -> void:
 		push_error("Web: %s is @RestController and was not registered." % _script_name(script))
 	if _is_command_host(script):
 		push_error("Cli: %s is @Command and was not registered." % _script_name(script))
+	if _is_mcp_server(script):
+		push_error("Mcp: %s is @McpServer and was not registered." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Primary):
 		push_error("IOC: %s is @Primary without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, ProcessMode):
@@ -3784,6 +3835,8 @@ func _register_class_product(script: GDScript) -> void:
 	if _is_rest_controller(script) and init_mode == &"":
 		init_mode = &"eager"
 	if _is_command_host(script) and init_mode == &"":
+		init_mode = &"eager"
+	if _is_mcp_server(script) and init_mode == &"":
 		init_mode = &"eager"
 	if request_scoped and init_mode == &"eager":
 		push_error("IOC: %s is @RequestScoped and @Eager. Resolve it during a request." % _script_name(script))

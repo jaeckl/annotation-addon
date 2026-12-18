@@ -515,7 +515,7 @@ func _return_ok(plan: BindPlan, label: String, method_name: StringName) -> bool:
 
 
 func _illegal_combo(script: GDScript, label: String) -> bool:
-	for mark_name in ["View", "Model", "Controller", "RestController", "Pooled", "Aspect", "Scene"]:
+	for mark_name in ["View", "Model", "Controller", "RestController", "McpServer", "Pooled", "Aspect", "Scene"]:
 		var mark := _global(mark_name)
 		if mark != null and AnnotationUtils.has_annotation(script, mark):
 			push_error("Cli: %s cannot combine @Command with @%s." % [label, mark_name])
