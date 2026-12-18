@@ -38,10 +38,24 @@ extends RefCounted
 @Bind var btn_redo: Button
 @Bind var btn_new: Button
 @Bind var btn_save: Button
+@Bind var toggle_grid: Button
+@Bind var toggle_snap: Button
+@Bind var snap_1: Button
+@Bind var snap_2: Button
+@Bind var snap_4: Button
+@Bind var snap_8: Button
+@Bind var zoom_1: Button
+@Bind var zoom_2: Button
+@Bind var zoom_4: Button
+@Bind var zoom_8: Button
+@Bind var toggle_onion: Button
+@Bind var btn_onion_layer: Button
+@Bind var toggle_palette_lock: Button
 
 @Inject var undo: PaintUndoStack
 @Inject var document: PaintDocument
 @Inject var compositor: PaintCompositor
+@Inject var colors: PaintColorState
 
 
 @Ready
@@ -51,10 +65,14 @@ func arm() -> void:
 	_wire_shapes()
 	_wire_modes()
 	_wire_file()
+	_wire_pixel_art()
 	_sync()
 	if tools != null:
 		tools.tool_changed.connect(_sync)
 		tools.brush_changed.connect(_sync)
+		tools.pixel_art_changed.connect(_sync)
+	if colors != null:
+		colors.colors_changed.connect(_sync)
 	screens.show(view)
 
 
@@ -97,6 +115,73 @@ func _wire_file() -> void:
 	Bindings.on(btn_redo.pressed).to(_redo)
 	Bindings.on(btn_new.pressed).to(_new_doc)
 	Bindings.on(btn_save.pressed).to(_save)
+
+
+func _wire_pixel_art() -> void:
+	Bindings.on(toggle_grid.pressed).to(_toggle_grid)
+	Bindings.on(toggle_snap.pressed).to(_toggle_snap)
+	Bindings.on(snap_1.pressed).to(_snap_cell.bind(1))
+	Bindings.on(snap_2.pressed).to(_snap_cell.bind(2))
+	Bindings.on(snap_4.pressed).to(_snap_cell.bind(4))
+	Bindings.on(snap_8.pressed).to(_snap_cell.bind(8))
+	Bindings.on(zoom_1.pressed).to(_zoom.bind(1))
+	Bindings.on(zoom_2.pressed).to(_zoom.bind(2))
+	Bindings.on(zoom_4.pressed).to(_zoom.bind(4))
+	Bindings.on(zoom_8.pressed).to(_zoom.bind(8))
+	Bindings.on(toggle_onion.pressed).to(_toggle_onion)
+	Bindings.on(btn_onion_layer.pressed).to(_onion_from_layer)
+	Bindings.on(toggle_palette_lock.pressed).to(_toggle_palette_lock)
+
+
+func _toggle_grid() -> void:
+	if tools == null:
+		return
+	tools.set_grid_visible(not tools.grid_visible)
+	_sync()
+
+
+func _toggle_snap() -> void:
+	if tools == null:
+		return
+	tools.set_snap_enabled(not tools.snap_enabled)
+	_sync()
+
+
+func _snap_cell(cell: int) -> void:
+	if tools == null:
+		return
+	tools.set_snap_cell(cell)
+	if not tools.snap_enabled:
+		tools.set_snap_enabled(true)
+	_sync()
+
+
+func _zoom(level: int) -> void:
+	if tools == null:
+		return
+	tools.set_zoom_level(level)
+	_sync()
+
+
+func _toggle_onion() -> void:
+	if tools == null:
+		return
+	tools.set_onion_visible(not tools.onion_visible)
+	_sync()
+
+
+func _onion_from_layer() -> void:
+	if tools == null or document == null:
+		return
+	tools.set_onion_from_layer(document.active_layer())
+	_sync()
+
+
+func _toggle_palette_lock() -> void:
+	if colors == null:
+		return
+	colors.set_palette_lock(not colors.palette_lock)
+	_sync()
 
 
 func _pick_pencil() -> void:
@@ -214,6 +299,12 @@ func _sync() -> void:
 	model.brush_id = tools.brush_id
 	model.outline_solid = tools.outline_mode == PaintToolState.OutlineMode.SOLID
 	model.fill_solid = tools.fill_mode == PaintToolState.FillMode.SOLID
+	model.grid_visible = tools.grid_visible
+	model.snap_enabled = tools.snap_enabled
+	model.snap_cell = tools.snap_cell
+	model.zoom_level = tools.zoom_level
+	model.onion_visible = tools.onion_visible
+	model.palette_lock = colors.palette_lock if colors != null else false
 	match tools.shape_kind:
 		PaintToolState.ShapeKind.LINE:
 			model.shape_kind = "line"
@@ -249,6 +340,18 @@ func _press_tool_buttons() -> void:
 	_set_toggle(outline_none, not model.outline_solid)
 	_set_toggle(fill_solid, model.fill_solid)
 	_set_toggle(fill_none, not model.fill_solid)
+	_set_toggle(toggle_grid, model.grid_visible)
+	_set_toggle(toggle_snap, model.snap_enabled)
+	_set_toggle(snap_1, model.snap_cell == 1)
+	_set_toggle(snap_2, model.snap_cell == 2)
+	_set_toggle(snap_4, model.snap_cell == 4)
+	_set_toggle(snap_8, model.snap_cell == 8)
+	_set_toggle(zoom_1, model.zoom_level == 1)
+	_set_toggle(zoom_2, model.zoom_level == 2)
+	_set_toggle(zoom_4, model.zoom_level == 4)
+	_set_toggle(zoom_8, model.zoom_level == 8)
+	_set_toggle(toggle_onion, model.onion_visible)
+	_set_toggle(toggle_palette_lock, model.palette_lock)
 
 
 func _set_toggle(btn: Button, on: bool) -> void:

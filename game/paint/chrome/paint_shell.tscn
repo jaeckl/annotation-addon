@@ -243,6 +243,110 @@ toggle_mode = true
 button_pressed = true
 text = "None"
 
+[node name="PixelArtGroup" type="HBoxContainer" parent="Root/ToolStrip"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="PixelLabel" type="Label" parent="Root/ToolStrip/PixelArtGroup"]
+layout_mode = 2
+text = "Pixel"
+
+[node name="toggle_grid" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "Grid"
+tooltip_text = "Pixel grid overlay"
+
+[node name="toggle_snap" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "Snap"
+tooltip_text = "Snap strokes to cell grid"
+
+[node name="snap_1" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "1"
+tooltip_text = "Snap cell 1×1"
+
+[node name="snap_2" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "2"
+tooltip_text = "Snap cell 2×2"
+
+[node name="snap_4" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "4"
+tooltip_text = "Snap cell 4×4"
+
+[node name="snap_8" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "8"
+tooltip_text = "Snap cell 8×8"
+
+[node name="ZoomLabel" type="Label" parent="Root/ToolStrip/PixelArtGroup"]
+layout_mode = 2
+text = "Zoom"
+
+[node name="zoom_1" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+text = "1×"
+tooltip_text = "Nearest-neighbor 1×"
+
+[node name="zoom_2" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "2×"
+tooltip_text = "Nearest-neighbor 2×"
+
+[node name="zoom_4" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "4×"
+tooltip_text = "Nearest-neighbor 4×"
+
+[node name="zoom_8" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "8×"
+tooltip_text = "Nearest-neighbor 8×"
+
+[node name="toggle_onion" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "Onion"
+tooltip_text = "Semi-transparent reference underlay"
+
+[node name="btn_onion_layer" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "RefLayer"
+tooltip_text = "Use active layer pixels as onion reference"
+
+[node name="toggle_palette_lock" type="Button" parent="Root/ToolStrip/PixelArtGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+toggle_mode = true
+text = "Indexed"
+tooltip_text = "Lock Color1/2 and fills to palette"
+
 [node name="ColorBar" type="HBoxContainer" parent="Root"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -309,6 +413,20 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.78, 0.78, 0.78, 1)
 
+[node name="onion_texture" type="TextureRect" parent="Root/WorkArea/CanvasScroll/CanvasHost/paint_canvas"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+texture_filter = 1
+
 [node name="canvas_texture" type="TextureRect" parent="Root/WorkArea/CanvasScroll/CanvasHost/paint_canvas"]
 unique_name_in_owner = true
 layout_mode = 1
@@ -320,6 +438,7 @@ grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
+texture_filter = 1
 
 [node name="shape_overlay" type="Control" parent="Root/WorkArea/CanvasScroll/CanvasHost/paint_canvas"]
 unique_name_in_owner = true
@@ -330,6 +449,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
+
 
 [node name="LayersDock" type="VBoxContainer" parent="Root/WorkArea"]
 custom_minimum_size = Vector2(220, 0)

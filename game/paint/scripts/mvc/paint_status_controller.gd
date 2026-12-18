@@ -24,6 +24,7 @@ func arm() -> void:
 	if tools != null:
 		tools.tool_changed.connect(_sync)
 		tools.brush_changed.connect(_sync)
+		tools.pixel_art_changed.connect(_sync)
 	screens.show(view)
 
 
@@ -43,6 +44,18 @@ func _sync() -> void:
 		model.layer_text = layer.name if layer != null else ""
 	if tools != null:
 		model.tool_text = tools.tool_name()
-	model.status_line = "%s  |  %s  |  %s  |  %s" % [
-		model.zoom_text, model.size_text, model.tool_text, model.layer_text,
-	]
+		var flags: PackedStringArray = []
+		if tools.grid_visible:
+			flags.append("grid")
+		if tools.snap_enabled:
+			flags.append("snap%dx" % tools.snap_cell)
+		if tools.onion_visible:
+			flags.append("onion")
+		var flag_text := "  |  %s" % " ".join(flags) if not flags.is_empty() else ""
+		model.status_line = "%s  |  %s  |  %s  |  %s%s" % [
+			model.zoom_text, model.size_text, model.tool_text, model.layer_text, flag_text,
+		]
+	else:
+		model.status_line = "%s  |  %s  |  %s  |  %s" % [
+			model.zoom_text, model.size_text, model.tool_text, model.layer_text,
+		]

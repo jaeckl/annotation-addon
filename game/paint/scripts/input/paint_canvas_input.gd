@@ -4,6 +4,7 @@ class_name PaintCanvasInput
 extends RefCounted
 
 ## Pointer bridge: LMB Color1, RMB Color2. Hotkeys for undo/tools/sizes.
+## Pixel-art: snap, grid overlay, NN zoom, onion underlay.
 
 @Inject var document: PaintDocument
 @Inject var tools: PaintToolState
@@ -17,6 +18,7 @@ extends RefCounted
 var _canvas: Control
 var _overlay: Control
 var _texture_rect: TextureRect
+var _onion_rect: TextureRect
 var _dragging: bool = false
 var _right: bool = false
 var _shape_dragging: bool = false
@@ -30,14 +32,21 @@ func arm() -> void:
 	_canvas = view.get_node_or_null("%paint_canvas") as Control
 	_overlay = view.get_node_or_null("%shape_overlay") as Control
 	_texture_rect = view.get_node_or_null("%canvas_texture") as TextureRect
+	_onion_rect = view.get_node_or_null("%onion_texture") as TextureRect
 	if _canvas != null:
 		_canvas.gui_input.connect(_on_canvas_gui)
 		_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _overlay != null:
 		_overlay.draw.connect(_on_overlay_draw)
+	if _texture_rect != null:
+		_texture_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if _onion_rect != null:
+		_onion_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if tools != null:
 		tools.shape_draft_changed.connect(_redraw_overlay)
+		tools.pixel_art_changed.connect(_on_pixel_art_changed)
 	_refresh_texture()
+	_refresh_onion()
 	if document != null:
 		document.changed.connect(_refresh_texture)
 
@@ -96,10 +105,16 @@ func on_hotkeys(event: InputEvent) -> bool:
 	return false
 
 
+func _on_pixel_art_changed() -> void:
+	_apply_zoom()
+	_refresh_onion()
+	_redraw_overlay()
+
+
 func _on_canvas_gui(event: InputEvent) -> void:
 	if _canvas == null or tools == null:
 		return
-	var pos := _to_pixel(_canvas.get_local_mouse_position())
+	var pos := _snap(_to_pixel(_canvas.get_local_mouse_position()))
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT and mb.button_index != MOUSE_BUTTON_RIGHT:
@@ -111,7 +126,7 @@ func _on_canvas_gui(event: InputEvent) -> void:
 			_pointer_up(pos)
 		_canvas.accept_event()
 	elif event is InputEventMouseMotion and _dragging:
-		_pointer_drag(pos)
+		_pointer_drag(_snap(_to_pixel(_canvas.get_local_mouse_position())))
 		_canvas.accept_event()
 
 
@@ -141,8 +156,7 @@ func _pointer_down(pos: Vector2i) -> void:
 				_creating_shape = true
 			_redraw_overlay()
 		PaintToolState.Tool.ZOOM:
-			tools.zoom = clampf(tools.zoom * (0.8 if _right else 1.25), 0.25, 8.0)
-			_apply_zoom()
+			tools.cycle_zoom(_right)
 			_dragging = false
 		_:
 			_dragging = false
@@ -189,6 +203,12 @@ func _pick(pos: Vector2i) -> void:
 		colors.set_color1(c)
 
 
+func _snap(pos: Vector2i) -> Vector2i:
+	if tools == null:
+		return pos
+	return tools.snap_pixel(pos)
+
+
 func _to_pixel(local: Vector2) -> Vector2i:
 	var zoom := tools.zoom if tools != null else 1.0
 	return Vector2i(int(local.x / zoom), int(local.y / zoom))
@@ -200,18 +220,37 @@ func _refresh_texture() -> void:
 	var tex := compositor.get_texture()
 	if tex != null:
 		_texture_rect.texture = tex
+		if tex is ImageTexture:
+			(tex as ImageTexture).set_size_override(Vector2i.ZERO)
 	_apply_zoom()
+
+
+func _refresh_onion() -> void:
+	if _onion_rect == null or tools == null:
+		return
+	var show := tools.onion_visible and tools.onion_image != null
+	_onion_rect.visible = show
+	if not show:
+		return
+	_onion_rect.modulate = Color(1, 1, 1, tools.onion_opacity)
+	_onion_rect.texture = ImageTexture.create_from_image(tools.onion_image)
 
 
 func _apply_zoom() -> void:
 	if _texture_rect == null or document == null or tools == null:
 		return
-	var z := tools.zoom
-	_texture_rect.custom_minimum_size = Vector2(document.size) * z
+	var z := float(tools.zoom_level)
+	tools.zoom = z
+	var size := Vector2(document.size) * z
+	_texture_rect.custom_minimum_size = size
+	_texture_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if _onion_rect != null:
+		_onion_rect.custom_minimum_size = size
+		_onion_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if _canvas != null:
-		_canvas.custom_minimum_size = Vector2(document.size) * z
+		_canvas.custom_minimum_size = size
 	if _overlay != null:
-		_overlay.custom_minimum_size = Vector2(document.size) * z
+		_overlay.custom_minimum_size = size
 		_overlay.queue_redraw()
 
 
@@ -221,10 +260,13 @@ func _redraw_overlay() -> void:
 
 
 func _on_overlay_draw() -> void:
-	if _overlay == null or tools == null or not tools.has_shape_draft():
+	if _overlay == null or tools == null:
+		return
+	var z := tools.zoom
+	_draw_grid(z)
+	if not tools.has_shape_draft():
 		return
 	var draft := tools.shape_draft
-	var z := tools.zoom
 	var outline: Color = draft.get("outline_color", Color.BLACK)
 	var fill: Color = draft.get("fill_color", Color.WHITE)
 	var a: Vector2i = draft["a"]
@@ -246,11 +288,9 @@ func _on_overlay_draw() -> void:
 			_overlay.draw_rect(rect, fill, true)
 	if int(draft.get("outline_mode", 0)) == int(PaintToolState.OutlineMode.SOLID):
 		if kind == int(PaintToolState.ShapeKind.ELLIPSE):
-			# Approximate ellipse outline with arc polyline.
 			_draw_ellipse_outline(rect, outline)
 		else:
 			_overlay.draw_rect(rect, outline, false, maxf(1.0, float(draft.get("stroke_width", 2)) * z))
-	# Handles
 	var pts := [
 		rect.position,
 		Vector2(rect.end.x, rect.position.y),
@@ -263,6 +303,21 @@ func _on_overlay_draw() -> void:
 	]
 	for p in pts:
 		_draw_handle(p)
+
+
+func _draw_grid(z: float) -> void:
+	if tools == null or not tools.grid_visible or document == null:
+		return
+	var cell := maxi(1, tools.snap_cell if tools.snap_enabled else 1)
+	var w := document.size.x
+	var h := document.size.y
+	var color := Color(0.2, 0.55, 0.95, 0.35)
+	for x in range(0, w + 1, cell):
+		var px := float(x) * z
+		_overlay.draw_line(Vector2(px, 0), Vector2(px, float(h) * z), color, 1.0)
+	for y in range(0, h + 1, cell):
+		var py := float(y) * z
+		_overlay.draw_line(Vector2(0, py), Vector2(float(w) * z, py), color, 1.0)
 
 
 func _draw_handle(p: Vector2) -> void:

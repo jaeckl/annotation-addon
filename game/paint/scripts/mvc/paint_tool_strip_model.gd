@@ -21,3 +21,21 @@ var outline_solid: bool = true
 
 @Property
 var fill_solid: bool = false
+
+@Property
+var grid_visible: bool = false
+
+@Property
+var snap_enabled: bool = false
+
+@Property
+var snap_cell: int = 1
+
+@Property
+var zoom_level: int = 1
+
+@Property
+var onion_visible: bool = false
+
+@Property
+var palette_lock: bool = false
