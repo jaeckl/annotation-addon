@@ -256,6 +256,7 @@ func build_eager() -> void:
 			app_products.append(definition)
 	_build_eager(app_products, null)
 	_open_existing_scenes()
+	_hook_after_discover()
 
 
 ## Stores a ready instance as an app product. A web test uses this for a
@@ -3027,11 +3028,20 @@ func _is_event(script: GDScript) -> bool:
 func _is_product_script(script: GDScript) -> bool:
 	if AnnotationUtils.has_annotation(script, Component):
 		return true
-	return _is_rest_controller(script)
+	if _is_rest_controller(script):
+		return true
+	return _is_command_host(script)
 
 
 func _is_rest_controller(script: GDScript) -> bool:
 	var mark := _scripts.get("RestController") as GDScript
+	if script == null or mark == null:
+		return false
+	return AnnotationUtils.has_annotation(script, mark)
+
+
+func _is_command_host(script: GDScript) -> bool:
+	var mark := _scripts.get("Command") as GDScript
 	if script == null or mark == null:
 		return false
 	return AnnotationUtils.has_annotation(script, mark)
@@ -3053,6 +3063,29 @@ func _rest_controller_admitted(script: GDScript, run: bool, scene_scoped: bool) 
 		return false
 	if AnnotationUtils.has_annotation(script, Aspect):
 		push_error("Web: %s is @RestController and @Aspect." % label)
+		return false
+	return true
+
+
+func _command_host_admitted(script: GDScript, run: bool, scene_scoped: bool) -> bool:
+	var label := _script_name(script)
+	if AnnotationUtils.has_annotation(script, Lazy):
+		push_error("Cli: %s is @Lazy. A command host is eager." % label)
+		return false
+	if run or scene_scoped:
+		push_error("Cli: %s must stay app scoped." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Pooled):
+		push_error("Cli: %s is @Command and @Pooled." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Scene):
+		push_error("Cli: %s is @Command and @Scene." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, Aspect):
+		push_error("Cli: %s is @Command and @Aspect." % label)
+		return false
+	if AnnotationUtils.has_annotation(script, RestController):
+		push_error("Cli: %s cannot combine @Command with @RestController." % label)
 		return false
 	return true
 
@@ -3084,6 +3117,9 @@ func _scan(script: GDScript) -> void:
 	if _is_rest_controller(script) and AnnotationUtils.has_annotation(script, Configuration):
 		push_error("Web: %s is @RestController and @Configuration." % _script_name(script))
 		return
+	if _is_command_host(script) and AnnotationUtils.has_annotation(script, Configuration):
+		push_error("Cli: %s is @Command and @Configuration." % _script_name(script))
+		return
 	if AnnotationUtils.has_annotation(script, Configuration):
 		if AnnotationUtils.has_annotation(script, Pooled):
 			push_error("IOC: %s is @Pooled on a configuration." % _script_name(script))
@@ -3110,6 +3146,11 @@ func _scan(script: GDScript) -> void:
 			return
 		if _is_rest_controller(script) and request_scoped:
 			push_error("Web: %s must stay app scoped." % _script_name(script))
+			return
+		if _is_command_host(script) and not _command_host_admitted(script, run, scene_scoped):
+			return
+		if _is_command_host(script) and request_scoped:
+			push_error("Cli: %s must stay app scoped." % _script_name(script))
 			return
 		if AnnotationUtils.has_annotation(script, Pooled):
 			if run:
@@ -3156,6 +3197,8 @@ func _scan(script: GDScript) -> void:
 		push_error("IOC: %s is @Lazy without @Component." % _script_name(script))
 	if _is_rest_controller(script):
 		push_error("Web: %s is @RestController and was not registered." % _script_name(script))
+	if _is_command_host(script):
+		push_error("Cli: %s is @Command and was not registered." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, Primary):
 		push_error("IOC: %s is @Primary without @Component." % _script_name(script))
 	if AnnotationUtils.has_annotation(script, ProcessMode):
@@ -3740,6 +3783,8 @@ func _register_class_product(script: GDScript) -> void:
 		return
 	if _is_rest_controller(script) and init_mode == &"":
 		init_mode = &"eager"
+	if _is_command_host(script) and init_mode == &"":
+		init_mode = &"eager"
 	if request_scoped and init_mode == &"eager":
 		push_error("IOC: %s is @RequestScoped and @Eager. Resolve it during a request." % _script_name(script))
 		return
@@ -4155,6 +4200,11 @@ func _hook_before_ready(instance: Object) -> void:
 func _hook_before_scene_open(root: Node) -> void:
 	for hook in _hooks:
 		(hook as ContainerHook).before_scene_open(root)
+
+
+func _hook_after_discover() -> void:
+	for hook in _hooks:
+		(hook as ContainerHook).after_discover(self)
 
 
 func _install_properties(script: GDScript, chains: Dictionary) -> bool:
