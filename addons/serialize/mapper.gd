@@ -109,6 +109,50 @@ func read_into(instance: Object, bytes: PackedByteArray) -> bool:
 	return _fill_object(instance, document, script)
 
 
+## REST body read. Fills expected from JSON fields. The root does not need "_type".
+func read_json(expected: GDScript, bytes: PackedByteArray) -> Object:
+	_failed = false
+	if codec == null:
+		_error("Serialize: read needs a codec.")
+		return null
+	if expected == null:
+		_error("Serialize: read_json needs a class.")
+		return null
+	var document := _json_object(bytes)
+	if document.is_empty() and _failed:
+		return null
+	var instance := _construct(expected)
+	if instance == null or _failed:
+		return null
+	if not _fill_object(instance, document, expected):
+		return null
+	return instance
+
+
+## REST body write. Same fields as write, without a root "_type" key.
+func write_json(instance: Object) -> PackedByteArray:
+	_failed = false
+	if codec == null:
+		_error("Serialize: write needs a codec.")
+		return PackedByteArray()
+	if instance == null:
+		_error("Serialize: write needs an object.")
+		return PackedByteArray()
+	var document := _write_object(instance, {}, false)
+	if _failed or document.is_empty():
+		return PackedByteArray()
+	document.erase("_type")
+	return codec.write(document)
+
+
+func _json_object(bytes: PackedByteArray) -> Dictionary:
+	var document: Variant = codec.read(bytes)
+	if typeof(document) != TYPE_DICTIONARY:
+		_error("Serialize: the bytes are not a JSON object.")
+		return {}
+	return document as Dictionary
+
+
 func _document(bytes: PackedByteArray) -> Dictionary:
 	var document: Variant = codec.read(bytes)
 	if typeof(document) != TYPE_DICTIONARY or not (document as Dictionary).has("_type"):
