@@ -38,8 +38,15 @@ HTTP mirror lives on `@RestController` class `PaintRest` at `/api/paint` (not mi
 | `redo` | `POST /api/paint/redo` | |
 | `load_brush_png` | `POST /api/paint/brushes/load` | JSON `{ path }` |
 | `save_png` | `POST /api/paint/save` | JSON `{ path }` — write flattened file |
-| `canvas_png` | `GET /api/paint/canvas` | **Merged** visible layers → one PNG as `{ ok, width, height, mime, png_base64 }` |
+| `canvas_png` | `GET /api/paint/canvas` | **Merged** visible layers → one PNG |
 | (same pixels) | `GET /api/paint/canvas.png` | Raw `image/png` bytes of that merge |
+
+**Vision-ready MCP:** `canvas_png` is not text-only. `McpSession` turns image-export dicts (`mime`/`mimeType` + `png_base64`/`data`) into MCP content blocks:
+
+1. `{ "type": "image", "mimeType": "image/png", "data": "<base64>" }` — Cursor/LLM harness can display
+2. `{ "type": "text", "text": "<slim JSON meta without base64>" }` — width/height/ok
+
+REST `GET /canvas` stays JSON `{ ok, width, height, mime, png_base64 }`; `/canvas.png` stays raw bytes.
 
 Merged PNG always goes through `PaintCompositor.export_png` / `export_png_bytes` (no second render path).
 
