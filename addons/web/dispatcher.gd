@@ -4,10 +4,13 @@ extends RefCounted
 ## Matches one request, binds arguments, calls the published controller, and writes the response.
 var registry: MappingRegistry
 var error_detail: bool = false
+var cors_enabled: bool = false
+var codec: WebJsonCodec
 
 
 func _init(mapping_registry: MappingRegistry = null) -> void:
 	registry = mapping_registry if mapping_registry != null else MappingRegistry.new()
+	codec = WebJsonCodec.new()
 
 
 func handle(request: WebRequest) -> WebResponse:
@@ -28,6 +31,8 @@ func dispatch(exchange: WebExchange) -> void:
 		_fail(exchange, 400, "Bad path.")
 		return
 	request.path = path
+	if request.method == "OPTIONS" and _preflight(exchange):
+		return
 	var matched := registry.match_path(request.method, path)
 	var status := int(matched.get("status", 404))
 	if status == 404:
@@ -44,21 +49,43 @@ func dispatch(exchange: WebExchange) -> void:
 		request.path_vars.erase("/")
 	if not _accepts(request, String(row.get("produces", "application/json"))):
 		_fail(exchange, 406, "Not acceptable.")
+		_apply_cors(exchange, row)
 		return
 	var bound := _bind(exchange, row)
 	if bound == null:
+		_apply_cors(exchange, row)
 		return
 	var controller: Object = row.get("controller")
 	var method := StringName(String(row.get("method", "")))
 	if controller == null or not is_instance_valid(controller):
 		_fail(exchange, 500, "Controller is gone.")
+		_apply_cors(exchange, row)
 		return
 	var result: Variant = controller.callv(method, bound)
 	if _suspended(result):
 		push_error("Web: %s.%s cannot await." % [row.get("label", "?"), method])
 		_fail(exchange, 500, "Handler cannot await.")
+		_apply_cors(exchange, row)
 		return
 	_write(exchange, row, result)
+	_apply_cors(exchange, row)
+
+
+func _preflight(exchange: WebExchange) -> bool:
+	var request := exchange.request
+	var wanted := request.header("access-control-request-method").to_upper()
+	if wanted.is_empty():
+		return false
+	var matched := registry.match_path(wanted, request.path)
+	if int(matched.get("status", 404)) != 200:
+		return false
+	var row: Dictionary = matched.get("row", {})
+	var cors: Dictionary = _cors_for(row)
+	if cors.is_empty():
+		return false
+	exchange.response.empty(204)
+	_write_cors(exchange, cors, true)
+	return true
 
 
 func _bind(exchange: WebExchange, row: Dictionary) -> Variant:
@@ -92,7 +119,7 @@ func _bind(exchange: WebExchange, row: Dictionary) -> Variant:
 						args.append(_empty_for(int(param.get("type", TYPE_NIL))))
 					else:
 						var converted_default: Variant = _convert(fallback, param, exchange)
-						if exchange.response.status == 400 and exchange.response.body.size() > 0 and exchange.response.status != 200:
+						if exchange.response.status == 400 and exchange.response.body.size() > 0:
 							return null
 						args.append(converted_default)
 				else:
@@ -135,10 +162,13 @@ func _bind(exchange: WebExchange, row: Dictionary) -> Variant:
 func _read_body(exchange: WebExchange, row: Dictionary, param: Dictionary) -> Variant:
 	var request := exchange.request
 	var required := bool(param.get("required", true))
+	var body_script: GDScript = param.get("body_script") as GDScript
 	if request.body.is_empty():
 		if required:
 			_fail(exchange, 400, "Missing body.")
 			return null
+		if body_script != null:
+			return body_script.new()
 		return {} if int(param.get("type", TYPE_NIL)) == TYPE_DICTIONARY else []
 	if request.content_type.strip_edges().is_empty() or not JsonSupport.is_json(request.content_type):
 		_fail(exchange, 415, "Content-Type must be application/json.")
@@ -147,6 +177,20 @@ func _read_body(exchange: WebExchange, row: Dictionary, param: Dictionary) -> Va
 	if not consumes.is_empty() and not JsonSupport.is_json(consumes) and consumes != request.content_type:
 		_fail(exchange, 415, "Unsupported media type.")
 		return null
+	if body_script != null:
+		if codec == null or not codec.supports_objects():
+			push_error("Web: object @RequestBody needs a Mapper codec.")
+			_fail(exchange, 500, "Object body is unavailable." if error_detail else "Internal error.")
+			return null
+		var instance := codec.read_object(body_script, request.body)
+		if instance == null:
+			_fail(exchange, 400, "Body is not JSON for %s." % param.get("type_class", "object"))
+			return null
+		var violations := codec.validate_object(instance)
+		if not violations.is_empty():
+			_fail(exchange, 400, "Validation failed.", violations)
+			return null
+		return instance
 	var parsed: Variant = JsonSupport.parse(request.body)
 	var wanted := int(param.get("type", TYPE_NIL))
 	if wanted == TYPE_DICTIONARY and not (parsed is Dictionary):
@@ -209,17 +253,69 @@ func _write(exchange: WebExchange, row: Dictionary, result: Variant) -> void:
 		exchange.response.headers = given.headers
 		exchange.response.body = given.body
 		return
+	if result is ResponseEntity:
+		_write_entity(exchange, result as ResponseEntity)
+		return
 	if result == null:
 		if bool(row.get("return_void", false)):
 			exchange.response.empty(204 if status == 200 else status)
 			return
 		_fail(exchange, 404, "Not found.")
 		return
+	if result is PackedByteArray:
+		exchange.response.status = status
+		exchange.response.body = result as PackedByteArray
+		if not exchange.response.headers.has("content-type"):
+			exchange.response.header("content-type", String(row.get("produces", "application/octet-stream")))
+		return
 	if result is Dictionary or result is Array or result is String or result is int or result is float or result is bool:
 		exchange.response.json(result, status)
 		return
+	if result is Object:
+		if codec == null or not codec.supports_objects():
+			push_error("Web: %s.%s returned an object without a Mapper codec." % [row.get("label", "?"), row.get("method", "?")])
+			_fail(exchange, 500, "Object return is unavailable." if error_detail else "Internal error.")
+			return
+		var bytes := codec.write_object(result as Object)
+		if bytes.is_empty():
+			push_error("Web: %s.%s could not write JSON." % [row.get("label", "?"), row.get("method", "?")])
+			_fail(exchange, 500, "Object return failed." if error_detail else "Internal error.")
+			return
+		exchange.response.status = status
+		exchange.response.headers["content-type"] = "application/json"
+		exchange.response.body = bytes
+		return
 	push_error("Web: %s.%s returned an unsupported value." % [row.get("label", "?"), row.get("method", "?")])
 	_fail(exchange, 500, "Handler returned an unsupported value." if error_detail else "Internal error.")
+
+
+func _write_entity(exchange: WebExchange, entity: ResponseEntity) -> void:
+	exchange.response.status = entity.status
+	for key in entity.headers:
+		exchange.response.header(String(key), String(entity.headers[key]))
+	var value: Variant = entity.body
+	if value == null:
+		exchange.response.body = PackedByteArray()
+		return
+	if value is PackedByteArray:
+		exchange.response.body = value
+		return
+	if value is Dictionary or value is Array or value is String or value is int or value is float or value is bool:
+		exchange.response.json(value, entity.status)
+		return
+	if value is Object:
+		if codec != null and codec.supports_objects():
+			var bytes := codec.write_object(value as Object)
+			if not bytes.is_empty():
+				exchange.response.status = entity.status
+				exchange.response.headers["content-type"] = "application/json"
+				exchange.response.body = bytes
+				return
+		push_error("Web: ResponseEntity body object needs a Mapper codec.")
+		_fail(exchange, 500, "Object body failed." if error_detail else "Internal error.")
+		return
+	push_error("Web: ResponseEntity body type is unsupported.")
+	_fail(exchange, 500, "Unsupported entity body." if error_detail else "Internal error.")
 
 
 func _accepts(request: WebRequest, produces: String) -> bool:
@@ -232,9 +328,64 @@ func _accepts(request: WebRequest, produces: String) -> bool:
 	return accept.to_lower().find(wanted) != -1
 
 
-func _fail(exchange: WebExchange, status: int, message: String) -> void:
+func _cors_for(row: Dictionary) -> Dictionary:
+	var cors: Dictionary = row.get("cors", {})
+	if not cors.is_empty():
+		return cors
+	if cors_enabled:
+		return {
+			"origins": ["*"],
+			"methods": [],
+			"headers": [],
+			"allow_credentials": false,
+			"max_age": 1800,
+		}
+	return {}
+
+
+func _apply_cors(exchange: WebExchange, row: Dictionary) -> void:
+	var cors := _cors_for(row)
+	if cors.is_empty():
+		return
+	_write_cors(exchange, cors, false)
+
+
+func _write_cors(exchange: WebExchange, cors: Dictionary, preflight: bool) -> void:
+	var origin := exchange.request.header("origin")
+	var allowed: Array = cors.get("origins", [])
+	var allow_credentials := bool(cors.get("allow_credentials", false))
+	var allow_origin := ""
+	if allowed.has("*") and not allow_credentials:
+		allow_origin = "*"
+	elif not origin.is_empty() and allowed.has(origin):
+		allow_origin = origin
+	if allow_origin.is_empty():
+		return
+	exchange.response.header("access-control-allow-origin", allow_origin)
+	if allow_credentials:
+		exchange.response.header("access-control-allow-credentials", "true")
+	if preflight:
+		var methods: Array = cors.get("methods", [])
+		if methods.is_empty():
+			var requested := exchange.request.header("access-control-request-method").to_upper()
+			methods = [requested, "OPTIONS"] if not requested.is_empty() else ["GET", "POST", "OPTIONS"]
+		exchange.response.header("access-control-allow-methods", ", ".join(PackedStringArray(methods)))
+		var headers: Array = cors.get("headers", [])
+		if headers.is_empty():
+			var requested_headers := exchange.request.header("access-control-request-headers")
+			if not requested_headers.is_empty():
+				exchange.response.header("access-control-allow-headers", requested_headers)
+		else:
+			exchange.response.header("access-control-allow-headers", ", ".join(PackedStringArray(headers)))
+		exchange.response.header("access-control-max-age", str(int(cors.get("max_age", 1800))))
+
+
+func _fail(exchange: WebExchange, status: int, message: String, violations: Array = []) -> void:
 	var path := exchange.request.path if exchange.request != null else ""
-	exchange.response.json(JsonSupport.error_body(status, JsonSupport.reason(status), message, path), status)
+	var body := JsonSupport.error_body(status, JsonSupport.reason(status), message, path)
+	if not violations.is_empty():
+		body["violations"] = violations
+	exchange.response.json(body, status)
 
 
 func _suspended(value: Variant) -> bool:

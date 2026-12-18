@@ -48,6 +48,7 @@ func _start() -> void:
 		tcp.max_body_bytes = properties.max_body_bytes
 		tcp.max_header_bytes = properties.max_header_bytes
 		tcp.idle_timeout_ms = properties.idle_timeout_ms
+		tcp.keep_alive = properties.keep_alive
 	var err := transport.listen(properties.address, properties.port)
 	if err != OK:
 		push_error("Web: listen failed on %s:%s." % [properties.address, properties.port])
@@ -55,3 +56,4 @@ func _start() -> void:
 		return
 	_started = true
 	dispatcher.error_detail = properties.error_detail
+	dispatcher.cors_enabled = properties.cors_enabled

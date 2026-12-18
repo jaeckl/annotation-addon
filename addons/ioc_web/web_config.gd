@@ -1,4 +1,5 @@
 @Configuration
+@ConfigurationPropertiesScan(root="res://addons/ioc_web")
 class_name WebConfig
 extends RefCounted
 
@@ -7,28 +8,43 @@ extends RefCounted
 
 
 @Component
-func web_properties() -> WebProperties:
-	var properties := WebProperties.new()
-	properties.load_defaults()
-	return properties
-
-
-@Component
 func mapping_registry() -> MappingRegistry:
 	return MappingRegistry.new()
 
 
 @Component
-func request_dispatcher(registry: MappingRegistry, properties: WebProperties) -> Dispatcher:
+func web_json_codec() -> WebJsonCodec:
+	return WebJsonCodec.new()
+
+
+@Component
+func request_dispatcher(registry: MappingRegistry, properties: WebProperties, codec: WebJsonCodec) -> Dispatcher:
 	var dispatcher := Dispatcher.new(registry)
 	dispatcher.error_detail = properties.error_detail
+	dispatcher.cors_enabled = properties.cors_enabled
+	dispatcher.codec = codec
 	return dispatcher
+
+
+@ConditionalOnComponent(type_name="Mapper")
+@Eager
+@Component
+func mapper_codec_wire(dispatcher: Dispatcher, mapper: Mapper) -> MapperCodecWire:
+	var codec := MapperWebJsonCodec.new()
+	codec.mapper = mapper
+	dispatcher.codec = codec
+	return MapperCodecWire.new()
 
 
 @ConditionalOnMissingComponent(type_name="HttpTransport")
 @Component
-func http_transport() -> HttpTransport:
-	return TcpHttpTransport.new()
+func http_transport(properties: WebProperties) -> HttpTransport:
+	var transport := TcpHttpTransport.new()
+	transport.keep_alive = properties.keep_alive
+	transport.max_body_bytes = properties.max_body_bytes
+	transport.max_header_bytes = properties.max_header_bytes
+	transport.idle_timeout_ms = properties.idle_timeout_ms
+	return transport
 
 
 @ConditionalOnProperty(key="server/enabled", having_value="true")

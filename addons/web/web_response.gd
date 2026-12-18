@@ -28,5 +28,9 @@ func header(name: String, value: String) -> void:
 	headers[name.strip_edges().to_lower()] = value
 
 
+func get_header(name: String) -> String:
+	return String(headers.get(name.strip_edges().to_lower(), ""))
+
+
 func body_text() -> String:
 	return body.get_string_from_utf8()
