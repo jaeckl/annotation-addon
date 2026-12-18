@@ -82,6 +82,25 @@ func content_text() -> String:
 	return _content_text(result())
 
 
+func content_blocks() -> Array:
+	var body := result()
+	var content = body.get("content", [])
+	if typeof(content) != TYPE_ARRAY:
+		return []
+	return content
+
+
+func content_image() -> Dictionary:
+	## First image content block, or {}.
+	for item in content_blocks():
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var block: Dictionary = item
+		if String(block.get("type", "")) == "image":
+			return block
+	return {}
+
+
 func _request(method: String, params: Dictionary) -> Dictionary:
 	var id := _next_id
 	_next_id += 1
@@ -106,6 +125,13 @@ func _content_text(body: Dictionary) -> String:
 	var content = body.get("content", [])
 	if typeof(content) != TYPE_ARRAY or content.is_empty():
 		return ""
+	## Prefer the first text block (image+text results put text second).
+	for item in content:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var block: Dictionary = item
+		if String(block.get("type", "")) == "text":
+			return String(block.get("text", ""))
 	var first = content[0]
 	if typeof(first) != TYPE_DICTIONARY:
 		return ""

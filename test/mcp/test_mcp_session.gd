@@ -80,6 +80,46 @@ func test_exchange_escape_hatch_omitted_from_schema() -> void:
 	assert_eq(host.last_exchange.tool_name, "echo")
 
 
+func test_image_export_dict_becomes_image_content() -> void:
+	var session := McpSession.new(McpRegistry.new())
+	var export := {
+		"ok": true,
+		"width": 2,
+		"height": 2,
+		"mime": "image/png",
+		"png_base64": Marshalls.raw_to_base64(PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])),
+	}
+	var formatted := session._tool_success(export)
+	assert_false(bool(formatted.get("isError", true)))
+	var content: Array = formatted.get("content", [])
+	assert_eq(content.size(), 2)
+	var image: Dictionary = content[0]
+	assert_eq(String(image.get("type", "")), "image")
+	assert_eq(String(image.get("mimeType", "")), "image/png")
+	assert_eq(String(image.get("data", "")), String(export.get("png_base64", "")))
+	var text_block: Dictionary = content[1]
+	assert_eq(String(text_block.get("type", "")), "text")
+	var meta: Variant = JSON.parse_string(String(text_block.get("text", "")))
+	assert_typeof(meta, TYPE_DICTIONARY)
+	assert_eq(int(meta.get("width", 0)), 2)
+	assert_false(meta.has("png_base64"))
+	assert_false(meta.has("data"))
+
+
+func test_prebuilt_content_passthrough() -> void:
+	var session := McpSession.new(McpRegistry.new())
+	var prebuilt := {
+		"content": [
+			{"type": "image", "mimeType": "image/png", "data": "qq=="},
+			{"type": "text", "text": "caption"},
+		],
+		"isError": false,
+	}
+	var formatted := session._tool_success(prebuilt)
+	assert_eq((formatted.get("content") as Array).size(), 2)
+	assert_eq(String((formatted.get("content") as Array)[0].get("type", "")), "image")
+
+
 func test_await_tool_rejected() -> void:
 	var registry := McpRegistry.new()
 	var count := McpCompiler.new().register_host(registry, AwaitMcp, AwaitMcp.new())

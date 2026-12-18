@@ -141,6 +141,19 @@ func _tools_call(params: Dictionary) -> Dictionary:
 
 
 func _tool_success(value: Variant) -> Dictionary:
+	## Vision-ready: image exports become MCP image content (plus slim text meta).
+	if typeof(value) == TYPE_DICTIONARY:
+		var as_dict: Dictionary = value
+		if _is_prebuilt_content(as_dict):
+			return {
+				"content": as_dict.get("content"),
+				"isError": bool(as_dict.get("isError", false)),
+			}
+		if _is_image_export(as_dict):
+			return {
+				"content": _image_content_blocks(as_dict),
+				"isError": false,
+			}
 	var text := _format_result(value)
 	return {
 		"content": [{"type": "text", "text": text}],
@@ -153,6 +166,60 @@ func _tool_error(message: String) -> Dictionary:
 		"content": [{"type": "text", "text": message}],
 		"isError": true,
 	}
+
+
+func _is_prebuilt_content(value: Dictionary) -> bool:
+	## Authors may return { content: [blocks...], isError? } already shaped.
+	if not value.has("content"):
+		return false
+	var content: Variant = value.get("content")
+	if typeof(content) != TYPE_ARRAY or (content as Array).is_empty():
+		return false
+	var first: Variant = (content as Array)[0]
+	return typeof(first) == TYPE_DICTIONARY and String(first.get("type", "")) != ""
+
+
+func _is_image_export(value: Dictionary) -> bool:
+	var mime := _image_mime(value)
+	if not mime.begins_with("image/"):
+		return false
+	return not _image_data(value).is_empty()
+
+
+func _image_mime(value: Dictionary) -> String:
+	var mime := String(value.get("mimeType", ""))
+	if mime.is_empty():
+		mime = String(value.get("mime", ""))
+	return mime.strip_edges()
+
+
+func _image_data(value: Dictionary) -> String:
+	var data := String(value.get("data", ""))
+	if data.is_empty():
+		data = String(value.get("png_base64", ""))
+	return data.strip_edges()
+
+
+func _image_content_blocks(value: Dictionary) -> Array:
+	var mime := _image_mime(value)
+	var data := _image_data(value)
+	var blocks: Array = [
+		{
+			"type": "image",
+			"mimeType": mime,
+			"data": data,
+		},
+	]
+	## Slim text metadata (no base64) so agents still get size / ok flags.
+	var meta := value.duplicate()
+	meta.erase("data")
+	meta.erase("png_base64")
+	if not meta.has("mimeType"):
+		meta["mimeType"] = mime
+	if not meta.has("mime"):
+		meta["mime"] = mime
+	blocks.append({"type": "text", "text": JSON.stringify(meta)})
+	return blocks
 
 
 func _format_result(value: Variant) -> String:
